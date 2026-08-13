@@ -1,0 +1,16 @@
+# Runtime dependencies. Version ranges intentionally support both CUDA Linux
+# workstations and Apple Silicon; install the appropriate PyTorch wheel first.
+torch>=2.2,<3
+torchvision>=0.17,<1
+numpy>=1.26,<3
+pandas>=2.1,<4
+Pillow>=10,<13
+matplotlib>=3.8,<4
+tqdm>=4.66,<5
+PyYAML>=6.0.1,<7
+regex>=2024.5.15
+
+# Validation and research notebooks
+pytest>=8,<10
+ipykernel>=6.29,<7
+jupyterlab>=4,<5
