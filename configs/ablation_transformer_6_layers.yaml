@@ -1,0 +1,6 @@
+extends: transformer_ctc.yaml
+experiment:
+  name: ablation_transformer_6_layers
+  ablation: transformer_depth
+model:
+  transformer_layers: 6
