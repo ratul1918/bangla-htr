@@ -1,0 +1,11 @@
+extends: transformer_ctc.yaml
+experiment:
+  name: ablation_dmodel_512
+  ablation: embedding_size
+model:
+  d_model: 512
+  attention_heads: 8
+  feedforward_dim: 2048
+training:
+  batch_size: 2
+  gradient_accumulation_steps: 8
