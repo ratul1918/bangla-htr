@@ -1,0 +1,6 @@
+extends: transformer_ctc.yaml
+experiment:
+  name: ablation_codepoint_tokenization
+  ablation: tokenization
+data:
+  tokenization: codepoint
