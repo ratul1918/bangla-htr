@@ -1,0 +1,8 @@
+extends: transformer_ctc.yaml
+experiment:
+  name: ablation_dmodel_128
+  ablation: embedding_size
+model:
+  d_model: 128
+  attention_heads: 8
+  feedforward_dim: 512
