@@ -1,0 +1,93 @@
+"""YAML configuration loading, validation, and command-line overrides."""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _deep_merge(base: dict[str, Any], update: dict[str, Any]) -> dict[str, Any]:
+    merged = copy.deepcopy(base)
+    for key, value in update.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _parse_scalar(value: str) -> Any:
+    return yaml.safe_load(value)
+
+
+def apply_overrides(config: dict[str, Any], overrides: list[str] | None) -> dict[str, Any]:
+    """Apply ``section.key=value`` overrides without mutating the input."""
+    result = copy.deepcopy(config)
+    for override in overrides or []:
+        if "=" not in override:
+            raise ValueError(f"Invalid override {override!r}; expected key=value")
+        dotted_key, raw_value = override.split("=", 1)
+        keys = dotted_key.split(".")
+        cursor = result
+        for key in keys[:-1]:
+            if key not in cursor or not isinstance(cursor[key], dict):
+                cursor[key] = {}
+            cursor = cursor[key]
+        cursor[keys[-1]] = _parse_scalar(raw_value)
+    return result
+
+
+def load_config(path: str | Path, overrides: list[str] | None = None) -> dict[str, Any]:
+    """Load a config, optionally inheriting another YAML via ``extends``."""
+    config_path = Path(path).expanduser().resolve()
+    with config_path.open(encoding="utf-8") as handle:
+        raw = yaml.safe_load(handle) or {}
+    parent = raw.pop("extends", None)
+    if parent:
+        parent_path = (config_path.parent / parent).resolve()
+        config = _deep_merge(load_config(parent_path), raw)
+    else:
+        config = raw
+    config = apply_overrides(config, overrides)
+    config["_config_path"] = str(config_path)
+    validate_config(config)
+    return config
+
+
+def validate_config(config: dict[str, Any]) -> None:
+    required = {"experiment", "data", "image", "model", "training", "decoder"}
+    missing = required - config.keys()
+    if missing:
+        raise ValueError(f"Missing config sections: {sorted(missing)}")
+    model = config["model"]
+    if model.get("type") not in {
+        "cnn_bilstm_ctc",
+        "resnet_bilstm_ctc",
+        "resnet_transformer_ctc",
+        "cnn_transformer_ctc",
+    }:
+        raise ValueError(f"Unsupported model.type: {model.get('type')}")
+    d_model = int(model.get("d_model", 256))
+    heads = int(model.get("attention_heads", 8))
+    if "transformer" in model["type"] and d_model % heads:
+        raise ValueError("model.d_model must be divisible by attention_heads")
+    if int(config["image"].get("height", 64)) < 16:
+        raise ValueError("image.height must be at least 16")
+
+
+def resolve_path(value: str | Path, root: Path = PROJECT_ROOT) -> Path:
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else root / path
+
+
+def save_config(config: dict[str, Any], destination: str | Path) -> None:
+    serializable = {key: value for key, value in config.items() if not key.startswith("_")}
+    path = Path(destination)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as handle:
+        yaml.safe_dump(serializable, handle, sort_keys=False, allow_unicode=True)
