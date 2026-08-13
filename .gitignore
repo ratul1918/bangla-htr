@@ -1,0 +1,30 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.ipynb_checkpoints/
+.DS_Store
+
+# Raw/processed datasets and learned weights are intentionally external.
+data/interim/
+data/processed/
+data/metadata/*.csv
+data/metadata/*.json
+data/metadata/*.txt
+checkpoints/*
+!checkpoints/.gitkeep
+
+# Run artifacts are reproducible from configs and must not be versioned.
+experiments/*
+!experiments/.gitkeep
+logs/*
+!logs/.gitkeep
+results/*
+!results/.gitkeep
+plots/*
+!plots/.gitkeep
+outputs/
+
+# Local inference inputs and generated predictions.
+custom_test_images/
