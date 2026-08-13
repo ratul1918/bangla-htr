@@ -1,0 +1,6 @@
+extends: transformer_ctc.yaml
+experiment:
+  name: ablation_no_augmentation
+  ablation: augmentation
+augmentation:
+  enabled: false
