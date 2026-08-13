@@ -1,0 +1,6 @@
+extends: transformer_ctc.yaml
+experiment:
+  name: ablation_cnn_transformer
+  ablation: visual_encoder
+model:
+  type: cnn_transformer_ctc
