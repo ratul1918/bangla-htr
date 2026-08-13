@@ -1,0 +1,132 @@
+"""Shared experiment assembly used by CLI scripts and notebooks."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import torch
+from torch.utils.data import Subset
+
+from src.configuration import PROJECT_ROOT, resolve_path
+from src.data.collate import CTCCollator
+from src.data.dataset import BanglaHTRDataset, create_dataloader
+from src.data.transforms import HandwritingTransform, ImageTransformConfig
+from src.data.vocabulary import GraphemeVocabulary
+from src.models.factory import build_model
+
+
+def build_vocabulary(config: dict[str, Any]) -> GraphemeVocabulary:
+    train_csv = resolve_path(config["data"]["train_csv"])
+    frame = pd.read_csv(train_csv, keep_default_na=False)
+    vocabulary = GraphemeVocabulary.build(
+        frame["text"].astype(str),
+        add_unk=bool(config["data"].get("add_unk", True)),
+        strategy=str(config["data"].get("tokenization", "grapheme")),
+    )
+    return vocabulary
+
+
+def create_run_directory(config: dict[str, Any], smoke_test: bool = False) -> Path:
+    name = config["experiment"]["name"]
+    seed = int(config["experiment"].get("seed", 42))
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    prefix = "smoke_" if smoke_test else ""
+    root = resolve_path(config["experiment"].get("output_dir", "experiments"))
+    return root / f"{prefix}{name}_seed{seed}_{timestamp}"
+
+
+def _short_subset(dataset: BanglaHTRDataset, count: int) -> Subset:
+    lengths = dataset.frame["text"].astype(str).str.len()
+    indices = lengths.sort_values().index[:count].tolist()
+    return Subset(dataset, indices)
+
+
+def build_loaders(
+    config: dict[str, Any],
+    vocabulary: GraphemeVocabulary,
+    model: torch.nn.Module,
+    smoke_test: bool = False,
+    exclusions: dict[str, set[str]] | None = None,
+):
+    exclusions = exclusions or {}
+    image_config = ImageTransformConfig.from_dict(
+        config["image"], config.get("augmentation")
+    )
+    data_root = resolve_path(config["data"]["root"])
+    train_dataset = BanglaHTRDataset(
+        resolve_path(config["data"]["train_csv"]),
+        vocabulary,
+        HandwritingTransform(image_config, training=True),
+        data_root,
+        excluded_image_paths=exclusions.get("train"),
+    )
+    val_dataset = BanglaHTRDataset(
+        resolve_path(config["data"]["val_csv"]),
+        vocabulary,
+        HandwritingTransform(image_config, training=False),
+        data_root,
+        excluded_image_paths=exclusions.get("val"),
+    )
+    if smoke_test:
+        train_dataset = _short_subset(train_dataset, 8)
+        val_dataset = _short_subset(val_dataset, 4)
+    pad_value = (image_config.pad_value - image_config.mean) / image_config.std
+    collator = CTCCollator(
+        model.output_lengths,
+        width_multiple=model.horizontal_stride,
+        normalized_pad_value=pad_value,
+    )
+    training = config["training"]
+    batch_size = 2 if smoke_test else int(training.get("batch_size", 16))
+    workers = 0 if smoke_test else int(training.get("num_workers", 0))
+    seed = int(config["experiment"].get("seed", 42))
+    common = {
+        "collate_fn": collator,
+        "batch_size": batch_size,
+        "seed": seed,
+        "num_workers": workers,
+        "pin_memory": bool(training.get("pin_memory", False)),
+        "persistent_workers": bool(training.get("persistent_workers", False)),
+        "prefetch_factor": training.get("prefetch_factor", 2),
+    }
+    train_loader = create_dataloader(train_dataset, shuffle=True, **common)
+    val_loader = create_dataloader(val_dataset, shuffle=False, **common)
+    return train_loader, val_loader
+
+
+def build_test_loader(
+    config: dict[str, Any],
+    vocabulary: GraphemeVocabulary,
+    model: torch.nn.Module,
+    excluded_image_paths: set[str] | None = None,
+    limit: int | None = None,
+):
+    image_config = ImageTransformConfig.from_dict(config["image"], {"enabled": False})
+    dataset = BanglaHTRDataset(
+        resolve_path(config["data"]["test_csv"]),
+        vocabulary,
+        HandwritingTransform(image_config, training=False),
+        resolve_path(config["data"]["root"]),
+        limit=limit,
+        excluded_image_paths=excluded_image_paths,
+    )
+    collator = CTCCollator(
+        model.output_lengths,
+        width_multiple=model.horizontal_stride,
+        normalized_pad_value=(image_config.pad_value - image_config.mean) / image_config.std,
+    )
+    training = config["training"]
+    return create_dataloader(
+        dataset,
+        collator,
+        batch_size=int(training.get("batch_size", 16)),
+        shuffle=False,
+        seed=int(config["experiment"].get("seed", 42)),
+        num_workers=int(training.get("num_workers", 0)),
+        pin_memory=bool(training.get("pin_memory", False)),
+        persistent_workers=bool(training.get("persistent_workers", False)),
+        prefetch_factor=training.get("prefetch_factor", 2),
+    )
