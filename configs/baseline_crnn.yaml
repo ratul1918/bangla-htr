@@ -1,0 +1,7 @@
+extends: base.yaml
+experiment:
+  name: cnn_bilstm_ctc
+model:
+  type: cnn_bilstm_ctc
+  hidden_size: 256
+  recurrent_layers: 2
