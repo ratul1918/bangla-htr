@@ -10,14 +10,13 @@ Features:
 """
 
 import sys
-import pandas as pd
-import numpy as np
 from pathlib import Path
-from typing import List, Dict, Tuple, Optional, Union
 
+import numpy as np
+import pandas as pd
 import torch
 import torch.nn.functional as F
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import DataLoader, Dataset
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -25,24 +24,30 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.config import (
-    METADATA_DIR, RAW_DATA_DIR, IMAGE_HEIGHT, IMAGE_MAX_WIDTH,
-    IN_CHANNELS, BATCH_SIZE, NUM_WORKERS, PIN_MEMORY
+    BATCH_SIZE,
+    IMAGE_HEIGHT,
+    IMAGE_MAX_WIDTH,
+    IN_CHANNELS,
+    METADATA_DIR,
+    NUM_WORKERS,
+    PIN_MEMORY,
+    RAW_DATA_DIR,
 )
 from src.preprocessing import LineImagePreprocessor
 from src.vocabulary import BanglaVocabulary
 
 
-def required_ctc_timesteps(tokens: List[int]) -> int:
+def required_ctc_timesteps(tokens: list[int]) -> int:
     """Minimum CTC frames: one per token plus one for every adjacent repeat."""
     if not tokens:
         return 1
-    return len(tokens) + sum(a == b for a, b in zip(tokens, tokens[1:]))
+    return len(tokens) + sum(a == b for a, b in zip(tokens, tokens[1:], strict=False))
 
 class BanglaHTRDataset(Dataset):
     def __init__(
         self,
-        metadata_csv: Union[str, Path],
-        vocab: Optional[BanglaVocabulary] = None,
+        metadata_csv: str | Path,
+        vocab: BanglaVocabulary | None = None,
         mode: str = "train",
         target_height: int = IMAGE_HEIGHT,
         max_width: int = IMAGE_MAX_WIDTH
@@ -111,7 +116,7 @@ class BanglaHTRDataset(Dataset):
         # Return the raw path (will raise FileNotFoundError in preprocess)
         return raw_path
 
-    def __getitem__(self, idx: int) -> Dict:
+    def __getitem__(self, idx: int) -> dict:
         row = self.df.iloc[idx]
         rel_img_path = str(row['image_path'])
         full_img_path = self._resolve_image_path(rel_img_path)
@@ -141,7 +146,7 @@ class BanglaHTRDataset(Dataset):
             "metadata": item_metadata
         }
 
-def ctc_dynamic_collate_fn(batch: List[Dict]) -> Dict:
+def ctc_dynamic_collate_fn(batch: list[dict]) -> dict:
     """
     Custom Dynamic Batch Collate Function for PyTorch DataLoader.
 
@@ -166,7 +171,7 @@ def ctc_dynamic_collate_fn(batch: List[Dict]) -> Dict:
     # 2. Slice/Pad images to max_batch_w
     batch_images = []
     content_widths = []
-    for b, required_steps_for_item in zip(batch, required_steps):
+    for b, required_steps_for_item in zip(batch, required_steps, strict=True):
         img_t = b["image"] # (1, H, MAX_WIDTH)
         original_width = b["metadata"]["processed_width"]
         required_width = required_steps_for_item * 32
@@ -237,13 +242,13 @@ def ctc_dynamic_collate_fn(batch: List[Dict]) -> Dict:
     }
 
 def create_htr_dataloader(
-    metadata_csv: Union[str, Path],
-    vocab: Optional[BanglaVocabulary] = None,
+    metadata_csv: str | Path,
+    vocab: BanglaVocabulary | None = None,
     mode: str = "train",
     batch_size: int = BATCH_SIZE,
     num_workers: int = NUM_WORKERS,
     pin_memory: bool = PIN_MEMORY,
-    shuffle: Optional[bool] = None
+    shuffle: bool | None = None
 ) -> DataLoader:
     """Factory helper to build a PyTorch DataLoader with ctc_dynamic_collate_fn."""
     dataset = BanglaHTRDataset(

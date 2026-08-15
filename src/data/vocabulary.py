@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import unicodedata
 from collections import Counter
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Iterable, Sequence
 
 import regex
 
@@ -65,7 +65,7 @@ class GraphemeVocabulary:
         texts: Iterable[str],
         add_unk: bool = True,
         strategy: str = "grapheme",
-    ) -> "GraphemeVocabulary":
+    ) -> GraphemeVocabulary:
         vocabulary = cls(add_unk=add_unk, strategy=strategy)
         frequencies: Counter[str] = Counter()
         for text in texts:
@@ -130,7 +130,7 @@ class GraphemeVocabulary:
             json.dump(self.to_dict(), handle, ensure_ascii=False, indent=2)
 
     @classmethod
-    def load(cls, path: str | Path) -> "GraphemeVocabulary":
+    def load(cls, path: str | Path) -> GraphemeVocabulary:
         with Path(path).open(encoding="utf-8") as handle:
             data = json.load(handle)
         vocabulary = cls(

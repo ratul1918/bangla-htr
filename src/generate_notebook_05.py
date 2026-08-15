@@ -3,10 +3,11 @@ Generator script to build 05_model_training.ipynb for Bangla-HTR 5-epoch researc
 """
 
 import json
-import os
+import platform
 from pathlib import Path
 
-NOTEBOOKS_DIR = Path("/Users/rafiurrahman/Desktop/BN-HTrd/bangla-htr/notebooks")
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+NOTEBOOKS_DIR = PROJECT_ROOT / "notebooks"
 NOTEBOOKS_DIR.mkdir(parents=True, exist_ok=True)
 
 def create_nb(filename, cells_list):
@@ -28,13 +29,13 @@ def create_nb(filename, cells_list):
         "cells": formatted_cells,
         "metadata": {
             "kernelspec": {
-                "display_name": "Python (Bangla HTR)",
+                "display_name": "Bangla HTR (.venv)",
                 "language": "python",
                 "name": "bangla-htr"
             },
             "language_info": {
                 "name": "python",
-                "version": "3.9"
+                "version": platform.python_version()
             }
         },
         "nbformat": 4,
@@ -61,12 +62,14 @@ Set MPS fallback environment variable for operations not natively implemented on
 cells.append((
     "code",
     r"""import os
-import sys
-import platform
-import torch
 
 # MUST BE SET BEFORE IMPORTING/USING TORCH for Apple Silicon MPS CTCLoss fallback
 os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
+
+import platform
+import sys
+
+import torch
 
 print("=" * 60)
 print("             BANGLA-HTR ENVIRONMENT CHECK             ")
@@ -96,27 +99,27 @@ print("=" * 60)
 cells.append((
     "markdown",
     """---
-## **02. Imports & Automatic Source Module Reloading**
-Clear stale cached `src` modules from `sys.modules` to ensure current implementations of project modules are loaded.
+## **02. Project Imports**
+Resolve the project root and import the current source modules. Restart the kernel before rerunning this section after editing source files.
 """
 ))
 cells.append((
     "code",
     r"""import sys
-import importlib
 from pathlib import Path
 
 # Automatically detect project root directory
 NOTEBOOK_DIR = Path("__file__").resolve().parent if "__file__" in locals() else Path(".").resolve()
 PROJECT_ROOT = NOTEBOOK_DIR.parent if NOTEBOOK_DIR.name == "notebooks" else NOTEBOOK_DIR
 
+if not (PROJECT_ROOT / "src").is_dir():
+    raise FileNotFoundError(
+        f"Could not find the project source directory from {Path.cwd()}. "
+        "Start JupyterLab from the bangla-htr repository or its notebooks directory."
+    )
+
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
-
-# Clear any stale cached src modules
-for mod_name in list(sys.modules.keys()):
-    if mod_name.startswith("src.") or mod_name == "src":
-        del sys.modules[mod_name]
 
 import random
 import json
@@ -534,8 +537,8 @@ print(f"  Target Lengths (B,)        : {sample_batch['target_lengths']}")
 print(f"  Input Lengths (B,)         : {sample_batch['input_lengths']}")
 print(f"  Metadata Count             : {len(sample_batch['metadata'])}")
 
-assert sample_batch['images'].shape[0] == 16, "Batch size mismatch!"
-assert len(sample_batch['metadata']) == 16, "Metadata count mismatch!"
+assert sample_batch['images'].shape[0] == BATCH_SIZE, "Batch size mismatch!"
+assert len(sample_batch['metadata']) == BATCH_SIZE, "Metadata count mismatch!"
 print("DATALOADER VALIDATION PASSED!")
 """
 ))
@@ -573,7 +576,7 @@ with torch.no_grad():
     logits = model(images, debug=True)
 
 print(f"\nOutput Logits Shape : {logits.shape} (Batch, Time, Vocab)")
-assert logits.shape[0] == 16, "Batch dimension mismatch!"
+assert logits.shape[0] == BATCH_SIZE, "Batch dimension mismatch!"
 assert logits.shape[2] == len(vocab), f"Vocab size mismatch! Expected {len(vocab)}, got {logits.shape[2]}"
 print("MODEL FORWARD PASS SANITY CHECK PASSED!")
 """
@@ -650,7 +653,7 @@ cells.append((
     "markdown",
     """---
 ## **17. Training Hyperparameter Configuration**
-Define hyperparameter settings for this 30-epoch experiment run: AdamW optimizer and CosineAnnealingLR scheduler.
+Define hyperparameter settings for the configured experiment run: AdamW optimizer and CosineAnnealingLR scheduler.
 """
 ))
 cells.append((
@@ -675,15 +678,15 @@ print(f"  - Scheduler     : CosineAnnealingLR")
 cells.append((
     "markdown",
     """---
-## **18. 30-Epoch Model Training Loop**
-Execute the 30-epoch training run. Live batch progress, validation metrics, and the best checkpoint are shown after every epoch.
+## **18. Configured Model Training Loop**
+Execute the configured training run. Live batch progress, validation metrics, and the best checkpoint are shown after every epoch.
 """
 ))
 cells.append((
     "code",
     r"""history = []
 best_val_loss = float("inf")
-best_model_path = CHECKPOINTS_DIR / "best_model.pt"
+best_model_path = CHECKPOINTS_DIR / f"best_model_vocab{len(vocab)}.pt"
 
 print("=" * 60)
 print(f"             STARTING {NUM_EPOCHS}-EPOCH MODEL TRAINING               ")
@@ -944,7 +947,7 @@ cells.append((
     "markdown",
     """---
 ## **22. Test Set Evaluation**
-Restore best model from `checkpoints/best_model.pt` and evaluate on the COMPLETE 1,347 test set samples.
+Restore the vocabulary-compatible best model and evaluate on the COMPLETE 1,347 test set samples.
 """
 ))
 cells.append((
@@ -1249,7 +1252,7 @@ Verify that every required model checkpoint, data CSV, prediction CSV, JSON summ
 cells.append((
     "code",
     r"""expected_files = [
-    CHECKPOINTS_DIR / "best_model.pt",
+    best_model_path,
     OUTPUTS_DIR / "training_history.csv",
     OUTPUTS_DIR / "training_summary.json",
     OUTPUTS_DIR / "dataset_exclusions.csv",

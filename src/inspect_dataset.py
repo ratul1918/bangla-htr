@@ -7,21 +7,21 @@ and outputs 5 real image -> annotation -> text examples.
 
 import os
 import sys
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
+from collections import Counter
 from pathlib import Path
-from collections import Counter, defaultdict
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.config import (
-    RAW_DATA_DIR, BN_HTR_DATASET_DIR, GROUND_TRUTH_TEXTS_DIR,
-    SEGMENTATION_IMAGES_DIR, LINES_DIR, WORDS_DIR,
-    AUTOMATIC_ANNOTATION_DIR, OUTPUTS_DIR
+from src.config import (
+    OUTPUTS_DIR,
+    RAW_DATA_DIR,
 )
+
 
 def parse_xlsx_word_map(xlsx_path: Path) -> dict:
     """Extracts Word ID -> Bangla Text mapping from a BN-HTRd Excel ground truth file."""
@@ -97,7 +97,7 @@ def inspect_dataset(raw_dir: Path = RAW_DATA_DIR) -> str:
     doc_page_images = []
     image_ext_counter = Counter()
     if lines_dir.exists():
-        for root, dirs, files in os.walk(lines_dir):
+        for root, _dirs, files in os.walk(lines_dir):
             rel = Path(root).relative_to(lines_dir)
             if len(rel.parts) == 1: # Folder per writer e.g. Lines/1
                 for f in files:
@@ -112,7 +112,7 @@ def inspect_dataset(raw_dir: Path = RAW_DATA_DIR) -> str:
     # Count Cropped Lines & Words
     line_crop_images = []
     if lines_dir.exists():
-        for root, dirs, files in os.walk(lines_dir):
+        for root, _dirs, files in os.walk(lines_dir):
             rel = Path(root).relative_to(lines_dir)
             if len(rel.parts) == 2: # Subfolder per document e.g. Lines/1/1_1
                 for f in files:
@@ -121,7 +121,7 @@ def inspect_dataset(raw_dir: Path = RAW_DATA_DIR) -> str:
 
     word_crop_images = []
     if words_dir.exists():
-        for root, dirs, files in os.walk(words_dir):
+        for root, _dirs, files in os.walk(words_dir):
             rel = Path(root).relative_to(words_dir)
             if len(rel.parts) == 3: # Subfolder per line e.g. Words/1/1_1/1_1_1
                 for f in files:
@@ -157,7 +157,7 @@ def inspect_dataset(raw_dir: Path = RAW_DATA_DIR) -> str:
     auto_dir = raw_dir / "Automatic_Annotation"
     if auto_dir.exists():
         auto_writers = sorted([d.name for d in auto_dir.iterdir() if d.is_dir()])
-        log(f"\n[5] Automatic_Annotation Subfolder:")
+        log("\n[5] Automatic_Annotation Subfolder:")
         log(f"  - Supplementary Writer Folders: {len(auto_writers)} (IDs: {auto_writers[0]} to {auto_writers[-1]} if auto_writers else None)")
         log("  - Description: Contains automatically segmented line/word images and YOLO label annotations for writers 151-237.")
 

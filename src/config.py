@@ -73,7 +73,7 @@ NUM_WORKERS = 0           # Set to 0 for macOS / MPS multithreading stability
 PIN_MEMORY = DEVICE.type == "cuda"
 LEARNING_RATE = 3e-4
 WEIGHT_DECAY = 1e-4
-NUM_EPOCHS = 30
+NUM_EPOCHS = 5
 CTC_BLANK_INDEX = 0       # Token index reserved for CTC blank
 
 # Special Tokens

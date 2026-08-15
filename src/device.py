@@ -3,9 +3,9 @@ Hardware Device Selection and Diagnostic Utility for Apple Silicon MPS, NVIDIA C
 """
 
 import os
-import sys
 import platform
-from typing import Dict, Any
+import sys
+from typing import Any
 
 # Enable PyTorch MPS fallback for ops not yet natively implemented on MPS
 os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
@@ -33,7 +33,7 @@ def get_device() -> torch.device:
     else:
         return torch.device("cpu")
 
-def get_device_info() -> Dict[str, Any]:
+def get_device_info() -> dict[str, Any]:
     """
     Reports detailed environment hardware diagnostics:
     PyTorch version, Python version, OS, machine architecture,

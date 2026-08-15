@@ -4,10 +4,9 @@ Evaluates Python version, third-party dependencies, project module imports,
 directory paths, and hardware acceleration status.
 """
 
-import sys
-import os
-import platform
 import importlib
+import platform
+import sys
 from pathlib import Path
 
 # Ensure project root is in sys.path
@@ -17,17 +16,19 @@ if str(PROJECT_ROOT) not in sys.path:
 
 # Required Third-Party Packages
 REQUIRED_PACKAGES = [
-    "torch",
-    "torchvision",
+    "ipykernel",
+    "jupyterlab",
+    "matplotlib",
     "numpy",
     "pandas",
     "PIL",
-    "matplotlib",
+    "pytest",
+    "regex",
+    "seaborn",
     "tqdm",
+    "torch",
+    "torchvision",
     "yaml",
-    "jupyter",
-    "notebook",
-    "ipykernel"
 ]
 
 # Required Source Modules
@@ -66,7 +67,7 @@ def run_project_health_check():
     print("="*65)
 
     # 1. Environment Check
-    env_status = "PASS" if sys.version_info >= (3, 8) else "FAIL"
+    env_status = "PASS" if (3, 10) <= sys.version_info[:2] < (3, 15) else "FAIL"
     print(f"  [1] Environment Status   : {env_status} (Python {sys.version.split()[0]} on {platform.system()} {platform.machine()})")
 
     # 2. Dependencies Check
@@ -126,4 +127,4 @@ def run_project_health_check():
     return overall_status
 
 if __name__ == "__main__":
-    run_project_health_check()
+    raise SystemExit(0 if run_project_health_check() == "PASS" else 1)

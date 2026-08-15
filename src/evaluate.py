@@ -3,22 +3,23 @@ Evaluation Module for Bangla-HTR.
 Evaluates model performance on validation/test datasets, computing CER, WER, and accuracy metrics.
 """
 
-import sys
 import json
-import pandas as pd
+import sys
 from pathlib import Path
+
+import pandas as pd
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.config import PREDICTIONS_DIR, DEVICE
-from src.train_utils import compute_cer, compute_wer
-
 import torch
+
+from src.config import DEVICE, PREDICTIONS_DIR
 from src.decoder import greedy_ctc_decode
-from src.metrics import calculate_cer, calculate_wer, calculate_exact_match
+from src.metrics import calculate_cer, calculate_exact_match, calculate_wer
+
 
 def evaluate_model(model, dataloader, vocab, device=DEVICE, save_csv: bool = True):
     """

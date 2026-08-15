@@ -11,13 +11,11 @@ Outputs:
 """
 
 import sys
-import json
-import random
 from pathlib import Path
-from typing import Set, Tuple, Dict
-import pandas as pd
-import numpy as np
+
 import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 import seaborn as sns
 
 # Ensure project root is in sys.path
@@ -25,9 +23,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.config import METADATA_DIR, PROCESSED_DATA_DIR, OUTPUTS_DIR, PLOTS_DIR
+from src.config import METADATA_DIR, PLOTS_DIR, PROCESSED_DATA_DIR
 
-def get_unique_characters(df_split: pd.DataFrame) -> Set[str]:
+
+def get_unique_characters(df_split: pd.DataFrame) -> set[str]:
     """Returns set of all unique characters in the text column of a DataFrame split."""
     unique_chars = set()
     for text in df_split['text'].dropna():
@@ -40,7 +39,7 @@ def split_dataset_writer_independent(
     val_ratio: float = 0.15,
     test_ratio: float = 0.15,
     seed: int = 42
-) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
     Splits master line metadata into Writer-Independent Train, Validation, and Test sets.
     Enforces strict zero-leakage assertions.
@@ -63,10 +62,13 @@ def split_dataset_writer_independent(
     n_train_w = int(round(n_total_writers * train_ratio))
     n_val_w = int(round(n_total_writers * val_ratio))
     n_test_w = n_total_writers - n_train_w - n_val_w
+    if min(n_train_w, n_val_w, n_test_w) < 0:
+        raise ValueError("Split ratios allocate a negative writer count")
 
     train_writers = set(shuffled_writers[:n_train_w])
     val_writers = set(shuffled_writers[n_train_w : n_train_w + n_val_w])
     test_writers = set(shuffled_writers[n_train_w + n_val_w :])
+    assert len(test_writers) == n_test_w
 
     # HARD WRITER LEAKAGE ASSERTIONS
     assert len(train_writers & val_writers) == 0, f"LEAKAGE DETECTED: {train_writers & val_writers} in Train & Val!"
@@ -159,7 +161,7 @@ def split_dataset_writer_independent(
 
 def generate_split_visualizations(
     train_df: pd.DataFrame, val_df: pd.DataFrame, test_df: pd.DataFrame,
-    chars_train: Set[str], chars_val: Set[str], chars_test: Set[str]
+    chars_train: set[str], chars_val: set[str], chars_test: set[str]
 ):
     """
     Renders bar charts and histograms illustrating split distribution and line lengths.

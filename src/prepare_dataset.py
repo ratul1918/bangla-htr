@@ -14,18 +14,17 @@ Converts document-level BN-HTRd dataset into line-level HTR samples:
 10. Generates 10 document bounding-box visualizations & a contact sheet with Bangla text labels in outputs/plots/.
 """
 
-import os
-import sys
 import json
-import re
-import zipfile
 import random
+import re
+import sys
 import xml.etree.ElementTree as ET
-from pathlib import Path
-from typing import List, Dict, Tuple
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
-import pandas as pd
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
 # Ensure project root is in sys.path
@@ -33,11 +32,14 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.config import (
-    RAW_DATA_DIR, BN_HTR_DATASET_DIR, GROUND_TRUTH_TEXTS_DIR,
-    SEGMENTATION_IMAGES_DIR, LINES_DIR, WORDS_DIR,
-    PROCESSED_DATA_DIR, METADATA_DIR, OUTPUTS_DIR, PLOTS_DIR
+from src.config import (
+    METADATA_DIR,
+    OUTPUTS_DIR,
+    PLOTS_DIR,
+    PROCESSED_DATA_DIR,
+    RAW_DATA_DIR,
 )
+
 
 def parse_xlsx_universal(path: Path) -> dict:
     """Extracts Word ID -> Bangla Text mapping from a BN-HTRd Excel ground truth file."""
@@ -92,7 +94,7 @@ def parse_xlsx_universal(path: Path) -> dict:
         pass
     return word_map
 
-def parse_line_bounding_boxes(doc_img_path: Path, xml_path: Path, txt_path: Path, img_w: int, img_h: int) -> Tuple[List[Tuple[int, int, int, int]], int]:
+def parse_line_bounding_boxes(doc_img_path: Path, xml_path: Path, txt_path: Path, img_w: int, img_h: int) -> tuple[list[tuple[int, int, int, int]], int]:
     """
     Parses line bounding boxes from Pascal VOC XML or converts YOLO TXT normalized coordinates.
     Clamps coordinates to [0, img_w] and [0, img_h], and filters out invalid boxes.
@@ -162,7 +164,7 @@ def parse_line_bounding_boxes(doc_img_path: Path, xml_path: Path, txt_path: Path
     boxes.sort(key=lambda b: (b[1] // 15, b[0]))
     return boxes, invalid_count
 
-def _save_crop_task(crop_data: Tuple[Path, Tuple[int, int, int, int], Path]):
+def _save_crop_task(crop_data: tuple[Path, tuple[int, int, int, int], Path]):
     """Helper worker to crop and save line images in parallel threads."""
     doc_img_path, (xmin, ymin, xmax, ymax), save_path = crop_data
     try:
@@ -341,7 +343,7 @@ def run_dataset_conversion(raw_dir: Path = RAW_DATA_DIR) -> pd.DataFrame:
 
     return df
 
-def generate_visualizations(doc_pool: List[dict], df: pd.DataFrame):
+def generate_visualizations(doc_pool: list[dict], df: pd.DataFrame):
     """
     Renders bounding box annotations on 10 random document pages and builds a contact sheet.
     """
@@ -387,7 +389,7 @@ def generate_visualizations(doc_pool: List[dict], df: pd.DataFrame):
         draw_cs.text((20, 15), "Bangla HTR Cropped Line Images & Ground-Truth Text Contact Sheet", fill=(20, 30, 55), font=font_title)
 
         y_offset = 60
-        for i, (_, row) in enumerate(non_empty_samples.iterrows()):
+        for _, row in non_empty_samples.iterrows():
             crop_path = PROJECT_ROOT / row['image_path']
             if crop_path.exists():
                 crop_img = Image.open(crop_path).convert("RGB")

@@ -73,10 +73,21 @@ class HandwritingTransform:
         if random.random() < cfg.probability:
             scale = random.uniform(cfg.scale_min, cfg.scale_max)
             width, height = image.size
-            image = image.resize(
-                (max(1, round(width * scale)), max(1, round(height * scale))),
-                Image.Resampling.BILINEAR,
+            scaled_width = max(1, round(width * scale))
+            scaled_height = max(1, round(height * scale))
+            scaled = image.resize(
+                (scaled_width, scaled_height), Image.Resampling.BILINEAR
             )
+            if scale >= 1.0:
+                left = max(0, (scaled_width - width) // 2)
+                top = max(0, (scaled_height - height) // 2)
+                image = scaled.crop((left, top, left + width, top + height))
+            else:
+                canvas = Image.new(image.mode, (width, height), color=255)
+                left = (width - scaled_width) // 2
+                top = (height - scaled_height) // 2
+                canvas.paste(scaled, (left, top))
+                image = canvas
         if random.random() < cfg.probability:
             image = ImageEnhance.Brightness(image).enhance(
                 1 + random.uniform(-cfg.brightness, cfg.brightness)

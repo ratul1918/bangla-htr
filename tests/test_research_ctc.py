@@ -1,6 +1,8 @@
 import torch
+from PIL import Image
 
 from src.data.collate import CTCCollator, required_ctc_timesteps
+from src.data.transforms import HandwritingTransform, ImageTransformConfig
 from src.data.vocabulary import GraphemeVocabulary
 from src.decoding.greedy_decoder import greedy_decode
 from src.losses.ctc_loss import CTCLossWithChecks
@@ -55,3 +57,25 @@ def test_variable_width_forward_ctc_backward_and_decode():
 
 def test_adjacent_repeat_ctc_requirement():
     assert required_ctc_timesteps([2, 2, 3, 3, 3]) == 8
+
+
+def test_scale_augmentation_preserves_ctc_width_budget():
+    config = ImageTransformConfig(
+        height=64,
+        max_width=2048,
+        augmentation_enabled=True,
+        probability=1.0,
+        rotation_degrees=0.0,
+        scale_min=0.95,
+        scale_max=0.95,
+        brightness=0.0,
+        contrast=0.0,
+        blur_probability=0.0,
+        noise_probability=0.0,
+    )
+    transform = HandwritingTransform(config, training=True)
+    image = Image.new("L", (267, 64), color=255)
+
+    _, transformed_width = transform(image)
+
+    assert transformed_width == 267

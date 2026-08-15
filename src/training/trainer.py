@@ -183,7 +183,6 @@ class Trainer:
                 "epoch_seconds": time.perf_counter() - started,
             }
             self.history.append(row)
-            append_csv(self.run_dir / "metrics.csv", row)
             improved, should_stop = self.early_stopping.update(float(validation["cer"]))
             if improved:
                 self.best_val_cer = float(validation["cer"])
@@ -191,6 +190,10 @@ class Trainer:
             save_checkpoint(self.run_dir / "last_model.pt", state)
             if improved:
                 save_checkpoint(self.run_dir / "best_model.pt", state)
+            # Publish metrics only after a resumable checkpoint exists. This
+            # prevents a failed checkpoint write from recording an epoch that
+            # cannot actually be resumed.
+            append_csv(self.run_dir / "metrics.csv", row)
             write_json(self.run_dir / "metrics.json", self.history)
             if should_stop:
                 break

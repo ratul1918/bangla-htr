@@ -8,7 +8,6 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from PIL import Image
 
-
 plt.rcParams["font.sans-serif"] = [
     "Noto Sans Bengali",
     "Bangla MN",
@@ -35,7 +34,7 @@ def plot_prediction_samples(
         return
     frame = pd.concat(sampled, ignore_index=True)
     figure, axes = plt.subplots(len(frame), 1, figsize=(11, 2.0 * len(frame)), squeeze=False)
-    for axis, (_, row) in zip(axes.flat, frame.iterrows()):
+    for axis, (_, row) in zip(axes.flat, frame.iterrows(), strict=True):
         with Image.open(row["image_path"]) as image:
             axis.imshow(image.convert("L"), cmap="gray")
         status = "correct" if row["exact_match"] else "incorrect"

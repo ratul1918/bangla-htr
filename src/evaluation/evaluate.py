@@ -39,7 +39,7 @@ def evaluate_model(
         else:
             raise ValueError(f"Unsupported decoder: {decoder}")
         for index, (ground_truth, prediction) in enumerate(
-            zip(batch["texts"], predictions)
+            zip(batch["texts"], predictions, strict=True)
         ):
             target_tokens = graphemes(ground_truth)
             prediction_tokens = graphemes(prediction)

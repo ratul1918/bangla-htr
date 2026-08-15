@@ -3,13 +3,10 @@ Training Engine and Checkpointing System for Bangla-HTR.
 """
 
 import sys
-import time
 from pathlib import Path
-from typing import List, Tuple, Dict, Optional, Union
 
 import torch
 import torch.nn as nn
-import torch.optim as optim
 from torch.utils.data import DataLoader
 from tqdm.auto import tqdm
 
@@ -18,10 +15,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.losses import compute_ctc_loss
 from src.decoder import greedy_ctc_decode
+from src.losses import compute_ctc_loss
 from src.metrics import calculate_batch_cer, calculate_batch_wer, calculate_exact_match
 from src.vocabulary import BanglaVocabulary
+
 
 def train_one_epoch(
     model: nn.Module,
@@ -29,7 +27,7 @@ def train_one_epoch(
     optimizer: torch.optim.Optimizer,
     ctc_loss_fn: nn.CTCLoss,
     device: torch.device,
-    scaler: Optional[object] = None,
+    scaler: object | None = None,
     grad_clip: float = 5.0,
     accumulation_steps: int = 1,
     progress_label: str = "Training batches",
@@ -95,7 +93,7 @@ def validate_one_epoch(
     ctc_loss_fn: nn.CTCLoss,
     vocab: BanglaVocabulary,
     device: torch.device
-) -> Tuple[float, float, float, float]:
+) -> tuple[float, float, float, float]:
 
     """
     Executes validation epoch (without gradients):
@@ -137,12 +135,12 @@ def validate_one_epoch(
 
 
 def save_checkpoint(
-    state_or_model: Union[nn.Module, Dict],
-    optimizer: Optional[Union[torch.optim.Optimizer, str, Path]] = None,
-    epoch: Optional[Union[int, str, Path]] = None,
-    val_loss: Optional[float] = None,
-    val_cer: Optional[float] = None,
-    filepath: Optional[Union[str, Path]] = None,
+    state_or_model: nn.Module | dict,
+    optimizer: torch.optim.Optimizer | str | Path | None = None,
+    epoch: int | str | Path | None = None,
+    val_loss: float | None = None,
+    val_cer: float | None = None,
+    filepath: str | Path | None = None,
     is_best: bool = False,
     **kwargs
 ):
@@ -166,7 +164,8 @@ def save_checkpoint(
             "model_state_dict": model.state_dict(),
             "optimizer_state_dict": optimizer.state_dict() if hasattr(optimizer, "state_dict") else None,
             "val_loss": val_loss,
-            "val_cer": val_cer
+            "val_cer": val_cer,
+            "vocab_size": getattr(model, "vocab_size", None),
         }
 
     if filepath is None:
@@ -174,23 +173,40 @@ def save_checkpoint(
 
     save_path = Path(filepath)
     save_path.parent.mkdir(parents=True, exist_ok=True)
-
-    torch.save(checkpoint, save_path)
+    temporary = save_path.with_suffix(save_path.suffix + ".tmp")
+    try:
+        torch.save(checkpoint, temporary)
+        temporary.replace(save_path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     print(f"Saved checkpoint to {save_path}")
 
 def load_checkpoint(
-    filepath: Union[str, Path],
+    filepath: str | Path,
     model: nn.Module,
-    optimizer: Optional[torch.optim.Optimizer] = None,
-    device: Optional[torch.device] = None
-) -> Dict:
+    optimizer: torch.optim.Optimizer | None = None,
+    device: torch.device | None = None
+) -> dict:
     """Loads checkpoint weights into model and optimizer."""
     load_path = Path(filepath)
     if not load_path.exists():
         raise FileNotFoundError(f"Checkpoint file not found at {load_path}")
 
-    checkpoint = torch.load(load_path, map_location=device)
+    checkpoint = torch.load(load_path, map_location=device, weights_only=False)
     if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+        checkpoint_vocab_size = checkpoint.get("vocab_size")
+        model_vocab_size = getattr(model, "vocab_size", None)
+        if (
+            checkpoint_vocab_size is not None
+            and model_vocab_size is not None
+            and int(checkpoint_vocab_size) != int(model_vocab_size)
+        ):
+            raise ValueError(
+                f"Checkpoint vocabulary has {checkpoint_vocab_size} classes, but the current "
+                f"model has {model_vocab_size}. Retrain with the current vocabulary; the legacy "
+                "checkpoint does not contain a safe token mapping for conversion."
+            )
         model.load_state_dict(checkpoint["model_state_dict"])
     elif isinstance(checkpoint, dict):
         model.load_state_dict(checkpoint)

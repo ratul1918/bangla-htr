@@ -9,7 +9,7 @@ import pandas as pd
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-from src.data.transforms import HandwritingTransform, ImageTransformConfig
+from src.data.transforms import HandwritingTransform
 from src.data.vocabulary import GraphemeVocabulary, normalize_text
 from src.utils.reproducibility import seed_worker
 

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 import torch
 
 from src.data.vocabulary import GraphemeVocabulary
@@ -30,3 +31,19 @@ def test_complete_checkpoint_roundtrip(tmp_path: Path):
     assert loaded["epoch"] == 3
     assert loaded["best_val_cer"] == 0.2
     assert loaded["vocabulary"]["tokens"] == vocabulary.tokens
+
+
+def test_failed_checkpoint_write_removes_partial_file(tmp_path: Path, monkeypatch):
+    path = tmp_path / "model.pt"
+    temporary = tmp_path / "model.pt.tmp"
+
+    def fail_after_partial_write(_state, destination):
+        Path(destination).write_bytes(b"incomplete checkpoint")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(torch, "save", fail_after_partial_write)
+    with pytest.raises(OSError, match="disk full"):
+        save_checkpoint(path, {"epoch": 1})
+
+    assert not temporary.exists()
+    assert not path.exists()

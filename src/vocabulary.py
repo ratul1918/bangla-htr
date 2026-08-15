@@ -14,13 +14,13 @@ Functions:
 - decode_ctc(sequence: List[int]) -> str
 """
 
+import json
 import re
 import sys
-import json
 import unicodedata
-from pathlib import Path
 from collections import Counter
-from typing import List, Dict, Set, Tuple, Optional
+from pathlib import Path
+
 import pandas as pd
 
 # Ensure project root is in sys.path
@@ -28,9 +28,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.config import (
-    METADATA_DIR, PROCESSED_DATA_DIR, BLANK_TOKEN, CTC_BLANK_INDEX, UNK_TOKEN
-)
+from src.config import BLANK_TOKEN, CTC_BLANK_INDEX, METADATA_DIR, UNK_TOKEN
 
 # Modern Bangla alphabet plus the combining marks required to represent common
 # conjuncts and vowel forms.  Keeping these classes in the vocabulary prevents
@@ -46,8 +44,8 @@ class BanglaVocabulary:
         self.blank_index = CTC_BLANK_INDEX
         self.unk_token = unk_token
 
-        self.char2idx: Dict[str, int] = {}
-        self.idx2char: Dict[int, str] = {}
+        self.char2idx: dict[str, int] = {}
+        self.idx2char: dict[int, str] = {}
         self.freq_counter: Counter = Counter()
 
         # Reserve Index 0 for CTC <BLANK> token
@@ -109,7 +107,7 @@ class BanglaVocabulary:
 
         return self.save_artifacts()
 
-    def encode_text(self, text: str) -> List[int]:
+    def encode_text(self, text: str) -> list[int]:
         """
         Encodes string text into sequence of integer token IDs.
         Maps unknown/OOV characters to <UNK> token index.
@@ -117,7 +115,7 @@ class BanglaVocabulary:
         unk_idx = self.char2idx[self.unk_token]
         return [self.char2idx.get(char, unk_idx) for char in text]
 
-    def decode_tokens(self, tokens: List[int]) -> str:
+    def decode_tokens(self, tokens: list[int]) -> str:
         """
         Decodes list of token IDs directly to string (without CTC deduplication).
         """
@@ -130,7 +128,7 @@ class BanglaVocabulary:
                 chars.append(char)
         return "".join(chars)
 
-    def decode_ctc(self, sequence: List[int]) -> str:
+    def decode_ctc(self, sequence: list[int]) -> str:
         """
         CTC Greedy Decoding Algorithm:
         1. Collapse consecutive repeated tokens.
@@ -214,7 +212,7 @@ class BanglaVocabulary:
     @classmethod
     def load(cls, filepath: Path = METADATA_DIR / "vocabulary.json"):
         vocab = cls()
-        with open(filepath, "r", encoding='utf-8') as f:
+        with open(filepath, encoding='utf-8') as f:
             data = json.load(f)
         vocab.blank_token = data["blank_token"]
         vocab.blank_index = data["blank_index"]
@@ -226,7 +224,7 @@ class BanglaVocabulary:
     def __len__(self):
         return len(self.char2idx)
 
-    def required_character_coverage(self) -> Set[str]:
+    def required_character_coverage(self) -> set[str]:
         """Return standard Bangla characters absent from the labelled corpus."""
         return REQUIRED_BANGLA_CHARACTERS - set(self.freq_counter)
 
@@ -322,7 +320,7 @@ if __name__ == "__main__":
     # Simulate CTC repeated predictions with blanks: [t1, t1, 0, t2, t2, t3, 0]
     ctc_sequence = [encoded[0], encoded[0], 0, encoded[1], encoded[1], 0, encoded[2]]
     decoded = vocab.decode_ctc(ctc_sequence)
-    print(f"\nSample CTC Encoding & Decoding Test:")
+    print("\nSample CTC Encoding & Decoding Test:")
     print(f"  Original Text: '{sample_text}'")
     print(f"  Encoded IDs  : {encoded}")
     print(f"  CTC Sequence : {ctc_sequence}")

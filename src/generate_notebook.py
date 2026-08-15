@@ -105,7 +105,7 @@ if str(PROJECT_ROOT) not in sys.path:
 os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
 
 # Import custom project modules
-from configs.config import (
+from src.config import (
     METADATA_DIR, CHECKPOINTS_DIR, OUTPUTS_DIR, PLOTS_DIR,
     PREDICTIONS_DIR, CTC_BLANK_INDEX, UNK_TOKEN, BLANK_TOKEN
 )

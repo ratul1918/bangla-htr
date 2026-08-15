@@ -10,7 +10,6 @@ Functions:
 """
 
 import unicodedata
-from typing import List, Tuple, Union, Dict
 
 __all__ = [
     "calculate_cer",
@@ -34,7 +33,7 @@ def normalize_text(text: str) -> str:
         return ""
     return unicodedata.normalize("NFC", text).strip()
 
-def levenshtein_distance(seq1: Union[str, List[str]], seq2: Union[str, List[str]]) -> int:
+def levenshtein_distance(seq1: str | list[str], seq2: str | list[str]) -> int:
     """
     Computes exact Levenshtein edit distance (insertions, deletions, substitutions)
     between two sequences (strings of characters or lists of word tokens).
@@ -58,7 +57,7 @@ def levenshtein_distance(seq1: Union[str, List[str]], seq2: Union[str, List[str]
         dp = new_dp
     return dp[m]
 
-def get_edit_operations(gt_seq: Union[str, List[str]], pred_seq: Union[str, List[str]]) -> Tuple[int, int, int, int]:
+def get_edit_operations(gt_seq: str | list[str], pred_seq: str | list[str]) -> tuple[int, int, int, int]:
     """
     Backtracks dynamic programming table to count exact:
     (substitutions, deletions, insertions, total_errors)
@@ -108,7 +107,7 @@ def get_edit_operations(gt_seq: Union[str, List[str]], pred_seq: Union[str, List
     total_errors = substitutions + deletions + insertions
     return substitutions, deletions, insertions, total_errors
 
-def calculate_cer(gt: Union[str, List[str]], pred: Union[str, List[str]]) -> float:
+def calculate_cer(gt: str | list[str], pred: str | list[str]) -> float:
     """
     Calculates Character Error Rate (CER).
     Accepts either single strings or lists of strings.
@@ -129,7 +128,7 @@ def calculate_cer(gt: Union[str, List[str]], pred: Union[str, List[str]]) -> flo
     total_dist = 0
     total_chars = 0
 
-    for g_item, p_item in zip(gt_list, pred_list):
+    for g_item, p_item in zip(gt_list, pred_list, strict=True):
         g_norm = normalize_text(g_item)
         p_norm = normalize_text(p_item)
         if len(g_norm) == 0:
@@ -143,7 +142,7 @@ def calculate_cer(gt: Union[str, List[str]], pred: Union[str, List[str]]) -> flo
 
     return float(total_dist) / float(total_chars) if total_chars > 0 else 0.0
 
-def calculate_wer(gt: Union[str, List[str]], pred: Union[str, List[str]]) -> float:
+def calculate_wer(gt: str | list[str], pred: str | list[str]) -> float:
     """
     Calculates Word Error Rate (WER) using whitespace-based word tokenization.
     Accepts either single strings or lists of strings.
@@ -164,7 +163,7 @@ def calculate_wer(gt: Union[str, List[str]], pred: Union[str, List[str]]) -> flo
     total_dist = 0
     total_words = 0
 
-    for g_item, p_item in zip(gt_list, pred_list):
+    for g_item, p_item in zip(gt_list, pred_list, strict=True):
         g_words = normalize_text(g_item).split()
         p_words = normalize_text(p_item).split()
         if len(g_words) == 0:
@@ -178,7 +177,7 @@ def calculate_wer(gt: Union[str, List[str]], pred: Union[str, List[str]]) -> flo
 
     return float(total_dist) / float(total_words) if total_words > 0 else 0.0
 
-def calculate_exact_match(gt: Union[str, List[str]], pred: Union[str, List[str]]) -> Union[bool, float]:
+def calculate_exact_match(gt: str | list[str], pred: str | list[str]) -> bool | float:
     """
     Computes Exact Match status.
     If single strings: returns True if normalized texts match, else False.
@@ -193,7 +192,11 @@ def calculate_exact_match(gt: Union[str, List[str]], pred: Union[str, List[str]]
     if len(gt_list) == 0:
         return 100.0
 
-    matches = sum(1 for g_item, p_item in zip(gt_list, pred_list) if normalize_text(g_item) == normalize_text(p_item))
+    matches = sum(
+        1
+        for g_item, p_item in zip(gt_list, pred_list, strict=True)
+        if normalize_text(g_item) == normalize_text(p_item)
+    )
     return (matches / float(len(gt_list))) * 100.0
 
 # Aliases for backward compatibility across project modules

@@ -10,20 +10,16 @@ Complete BN-HTRd Dataset Audit, Regeneration & Split Pipeline.
 7. Verifies CTC length compatibility.
 """
 
-import os
-import sys
 import json
-import re
 import random
-import zipfile
+import re
+import sys
 import unicodedata
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
-from typing import List, Dict, Tuple
-from collections import Counter
 
 import pandas as pd
-import numpy as np
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -31,9 +27,12 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.config import (
-    RAW_DATA_DIR, METADATA_DIR, PROCESSED_DATA_DIR,
-    IMAGE_HEIGHT, IMAGE_MAX_WIDTH, OUTPUTS_DIR
+    IMAGE_MAX_WIDTH,
+    METADATA_DIR,
+    OUTPUTS_DIR,
+    RAW_DATA_DIR,
 )
+
 
 # ============================================================
 # XLSX Ground-Truth Parser
@@ -95,7 +94,7 @@ def parse_xlsx_universal(path: Path) -> dict:
 # ============================================================
 # Line Text Reconstruction from Full-Page GT Text Files
 # ============================================================
-def load_fullpage_gt_lines(gt_root: Path, writer_id: str) -> Dict[str, List[str]]:
+def load_fullpage_gt_lines(gt_root: Path, writer_id: str) -> dict[str, list[str]]:
     """
     Loads the full-page ground-truth text file for a writer.
     Returns {doc_stem: [line1_text, line2_text, ...]}
@@ -110,11 +109,11 @@ def load_fullpage_gt_lines(gt_root: Path, writer_id: str) -> Dict[str, List[str]
         return result
     
     try:
-        with open(txt_file, 'r', encoding='utf-8') as f:
+        with open(txt_file, encoding='utf-8') as f:
             content = f.read()
         # The text file contains all document pages' text concatenated
         # Each non-empty line is a handwritten line transcription
-        all_lines = [l.strip() for l in content.splitlines()]
+        all_lines = [line.strip() for line in content.splitlines()]
         # Store as a flat list; we'll match to documents by index
         result["_all"] = all_lines
     except Exception:
@@ -215,14 +214,14 @@ def run_full_audit():
             txt_path = w_folder / f"{doc_stem}.txt"
             if txt_path.exists() and txt_path.name != 'classes.txt':
                 try:
-                    with open(txt_path, 'r') as f:
-                        txt_lines = len([l for l in f if l.strip()])
+                    with open(txt_path) as f:
+                        txt_lines = len([line for line in f if line.strip()])
                     raw_txt_line_count += txt_lines
                 except Exception:
                     pass
             
             # Process each line image
-            for line_idx, line_img_path in enumerate(line_imgs):
+            for line_img_path in line_imgs:
                 line_stem = line_img_path.stem  # e.g., "1_1_3"
                 
                 # Reconstruct GT text from word-level subfolder
@@ -319,8 +318,6 @@ def run_full_audit():
             })
         df = df[~dup_docline].copy()
     
-    total_after_dedup = len(df)
-    
     # ============================================================
     # STEP 3: Print Audit Report
     # ============================================================
@@ -336,7 +333,7 @@ def run_full_audit():
     print("=" * 60)
     print("BN-HTRd DATASET AUDIT RESULTS")
     print("=" * 60)
-    print(f"Reference line count (paper):     13,867")
+    print("Reference line count (paper):     13,867")
     print()
     print(f"Raw line images (in subdirs):     {raw_line_image_count}")
     print(f"Raw XML annotation lines:         {raw_xml_line_count}")

@@ -78,6 +78,25 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ValueError("model.d_model must be divisible by attention_heads")
     if int(config["image"].get("height", 64)) < 16:
         raise ValueError("image.height must be at least 16")
+    if int(config["image"].get("max_width", 0)) < 16:
+        raise ValueError("image.max_width must be at least 16")
+    training = config["training"]
+    for key in ("epochs", "batch_size", "gradient_accumulation_steps"):
+        try:
+            value = int(training[key])
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(f"training.{key} must be an integer") from error
+        if value < 1:
+            raise ValueError(f"training.{key} must be at least 1")
+    try:
+        learning_rate = float(training["learning_rate"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("training.learning_rate must be numeric") from error
+    if learning_rate <= 0:
+        raise ValueError("training.learning_rate must be greater than 0")
+    decoder_type = str(config["decoder"].get("type", "greedy"))
+    if decoder_type not in {"greedy", "beam"}:
+        raise ValueError(f"Unsupported decoder.type: {decoder_type}")
 
 
 def resolve_path(value: str | Path, root: Path = PROJECT_ROOT) -> Path:

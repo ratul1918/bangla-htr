@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import torch
 import torch.nn.functional as functional
 
 
 def required_ctc_timesteps(tokens: list[int]) -> int:
-    return len(tokens) + sum(left == right for left, right in zip(tokens, tokens[1:]))
+    return len(tokens) + sum(
+        left == right for left, right in zip(tokens, tokens[1:], strict=False)
+    )
 
 
 class CTCCollator:

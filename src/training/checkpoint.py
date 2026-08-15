@@ -41,8 +41,14 @@ def save_checkpoint(path: str | Path, state: dict[str, Any]) -> None:
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".tmp")
-    torch.save(state, temporary)
-    temporary.replace(destination)
+    try:
+        torch.save(state, temporary)
+        temporary.replace(destination)
+    except BaseException:
+        # A failed write (for example, when the disk fills up) must not leave a
+        # large, unusable checkpoint that makes the next attempt fail sooner.
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def load_checkpoint(

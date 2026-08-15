@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -98,7 +97,7 @@ def validate_splits(
         if empty_labels or missing_images or corrupted_images:
             report["serious"].append(f"{split} has unusable samples")
         if hash_images:
-            for image_path, label in zip(resolved, frame["text"].astype(str)):
+            for image_path, label in zip(resolved, frame["text"].astype(str), strict=True):
                 if image_path.is_file():
                     digest = _sha256(image_path)
                     image_records.setdefault(digest, []).append((split, str(image_path), label))

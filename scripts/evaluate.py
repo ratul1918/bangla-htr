@@ -14,12 +14,12 @@ import torch
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.configuration import resolve_path
+from src.data.split_validator import validate_ctc_feasibility
 from src.evaluation.complexity import measure_complexity
 from src.evaluation.error_analysis import build_error_analysis
 from src.evaluation.evaluate import evaluate_model
 from src.evaluation.writer_analysis import analyze_writers
-from src.configuration import resolve_path
-from src.data.split_validator import validate_ctc_feasibility
 from src.experiment import build_test_loader
 from src.metrics.length_analysis import analyze_lengths
 from src.models.factory import build_model
@@ -28,6 +28,22 @@ from src.utils.device import select_device
 from src.utils.logging import write_json
 from src.visualization.analysis_plots import plot_length_analysis, plot_writer_cer
 from src.visualization.prediction_samples import plot_prediction_samples
+
+
+def load_evaluation_checkpoint(path: Path) -> dict:
+    if not path.is_file():
+        raise FileNotFoundError(f"Checkpoint does not exist: {path}")
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    if not isinstance(checkpoint, dict):
+        raise ValueError("Checkpoint must contain a dictionary")
+    required = {"config", "model_state_dict", "vocabulary"}
+    missing = required - checkpoint.keys()
+    if missing:
+        raise ValueError(
+            "Legacy or incomplete checkpoint; missing "
+            f"{sorted(missing)}. Use experiments/<run>/best_model.pt from scripts/train.py."
+        )
+    return checkpoint
 
 
 def upsert_csv(path: Path, row: dict, keys: list[str]) -> None:
@@ -51,7 +67,10 @@ def main() -> None:
         "--smoke-test", action="store_true", help="Evaluate four samples to validate exports"
     )
     args = parser.parse_args()
-    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
+    try:
+        checkpoint = load_evaluation_checkpoint(args.checkpoint)
+    except (FileNotFoundError, RuntimeError, ValueError) as error:
+        raise SystemExit(f"Cannot evaluate checkpoint: {error}") from error
     config = checkpoint["config"]
     vocabulary = vocabulary_from_checkpoint(checkpoint)
     device = select_device(config["training"].get("device", "auto"))

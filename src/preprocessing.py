@@ -10,23 +10,21 @@ Modes:
 - TEST: 100% deterministic preprocessing (no random augmentation).
 """
 
-import sys
 import logging
 import random
+import sys
 from pathlib import Path
-from typing import Tuple, Dict, Union, Optional
-import numpy as np
-from PIL import Image, ImageFilter, ImageOps
 
+import numpy as np
 import torch
-import torchvision.transforms.functional as TF
+from PIL import Image, ImageFilter
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.config import IMAGE_HEIGHT, IMAGE_MAX_WIDTH, IN_CHANNELS, OUTPUTS_DIR, PLOTS_DIR
+from src.config import IMAGE_HEIGHT, IMAGE_MAX_WIDTH, IN_CHANNELS
 
 # Configure Logger for logging large image resizing events
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -42,7 +40,7 @@ class LineImagePreprocessor:
         augment_prob: float = 0.5,
         max_rotation_deg: float = 3.0,
         max_shear_deg: float = 5.0,
-        scale_range: Tuple[float, float] = (0.95, 1.05)
+        scale_range: tuple[float, float] = (0.95, 1.05)
     ):
         self.target_height = target_height
         self.max_width = max_width
@@ -77,9 +75,9 @@ class LineImagePreprocessor:
 
     def preprocess(
         self,
-        image_input: Union[str, Path, Image.Image],
+        image_input: str | Path | Image.Image,
         mode: str = "train"
-    ) -> Tuple[torch.Tensor, Dict]:
+    ) -> tuple[torch.Tensor, dict]:
         """
         Preprocesses a handwritten line image according to the selected mode (train/val/test).
         Returns:
@@ -165,12 +163,12 @@ class LineImagePreprocessor:
         return tensor, metadata
 
 def preprocess_line_image(
-    image_input: Union[str, Path, Image.Image],
+    image_input: str | Path | Image.Image,
     target_height: int = IMAGE_HEIGHT,
     max_width: int = IMAGE_MAX_WIDTH,
     mode: str = "train",
     denoise: bool = False
-) -> Tuple[torch.Tensor, Dict]:
+) -> tuple[torch.Tensor, dict]:
     """Helper wrapper function for single image preprocessing."""
     preprocessor = LineImagePreprocessor(target_height=target_height, max_width=max_width, denoise=denoise)
     return preprocessor.preprocess(image_input, mode=mode)

@@ -8,9 +8,13 @@ from typing import Any
 import torch
 
 
-def build_scheduler(optimizer, config: dict[str, Any], steps_per_epoch: int):
+def build_scheduler(optimizer, config: dict[str, Any], batches_per_epoch: int):
     name = str(config.get("scheduler", "cosine")).lower()
     epochs = int(config.get("epochs", 100))
+    accumulation_steps = int(config.get("gradient_accumulation_steps", 1))
+    if accumulation_steps < 1:
+        raise ValueError("gradient_accumulation_steps must be at least 1")
+    optimizer_steps_per_epoch = max(1, math.ceil(batches_per_epoch / accumulation_steps))
     if name in {"none", "null"}:
         return None, "epoch"
     if name == "cosine":
@@ -31,13 +35,13 @@ def build_scheduler(optimizer, config: dict[str, Any], steps_per_epoch: int):
                 optimizer,
                 max_lr=float(config.get("learning_rate", 3e-4)),
                 epochs=epochs,
-                steps_per_epoch=steps_per_epoch,
+                steps_per_epoch=optimizer_steps_per_epoch,
             ),
             "batch",
         )
     if name == "warmup_cosine":
-        total_steps = max(1, epochs * steps_per_epoch)
-        warmup_steps = int(config.get("warmup_steps", steps_per_epoch))
+        total_steps = max(1, epochs * optimizer_steps_per_epoch)
+        warmup_steps = int(config.get("warmup_steps", optimizer_steps_per_epoch))
 
         def schedule(step: int) -> float:
             if step < warmup_steps:

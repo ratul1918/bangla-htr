@@ -9,12 +9,14 @@ Verifies:
 """
 
 import os
+
 # Must be set BEFORE importing torch
 os.environ["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
 
-import sys
 import json
+import sys
 from pathlib import Path
+
 import torch
 import torch.nn as nn
 
@@ -23,9 +25,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.config import METADATA_DIR, DEVICE, CTC_BLANK_INDEX
-from src.vocabulary import BanglaVocabulary
-from src.model import BanglaHTR, count_parameters, print_model_summary, build_model
+from src.config import BATCH_SIZE, CTC_BLANK_INDEX, DEVICE, METADATA_DIR
+from src.model import build_model, print_model_summary
+
 
 def run_model_verification():
     print("="*80)
@@ -35,7 +37,7 @@ def run_model_verification():
     # 1. Load Vocabulary Size
     vocab_path = METADATA_DIR / "vocabulary.json"
     if vocab_path.exists():
-        with open(vocab_path, "r", encoding='utf-8') as f:
+        with open(vocab_path, encoding='utf-8') as f:
             v_data = json.load(f)
         vocab_size = v_data["vocab_size"]
     else:
@@ -49,10 +51,10 @@ def run_model_verification():
 
     # 3. Instantiate BanglaHTR Model
     model = build_model(vocab_size=vocab_size, device=device)
-    print_model_summary(model, input_shape=(4, 1, 64, 1024))
+    print_model_summary(model, input_shape=(BATCH_SIZE, 1, 64, 1024))
 
     # 4. Create Fake Batch of Handwritten Line Images
-    batch_size = 4
+    batch_size = BATCH_SIZE
     channels = 1
     height = 64
     width = 1024
@@ -84,8 +86,10 @@ def run_model_verification():
 
     print(f"  CTC Log Probs Shape (T, B, C): {log_probs.shape}")
 
-    # Dummy target tokens for 4 batch samples
-    target_lengths = torch.tensor([15, 22, 18, 25], dtype=torch.long).to(device)
+    # Deterministic dummy target lengths for the configured batch size.
+    target_lengths = torch.tensor(
+        [15 + (index % 4) * 3 for index in range(batch_size)], dtype=torch.long
+    ).to(device)
     input_lengths = torch.full((batch_size,), fill_value=sequence_length_t, dtype=torch.long).to(device)
 
     fake_targets = torch.randint(low=1, high=vocab_size, size=(target_lengths.sum().item(),), dtype=torch.long).to(device)
@@ -96,7 +100,7 @@ def run_model_verification():
     print(f"  Sample CTC Loss Computation   : {loss.item():.4f}")
     assert not torch.isnan(loss), "CTC Loss returned NaN!"
 
-    print("\n="*80)
+    print("\n" + "=" * 80)
     print("SUCCESS: BanglaHTR model architecture, tensor shapes, and CTC loss verified!")
     print("="*80)
 

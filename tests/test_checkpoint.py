@@ -1,9 +1,12 @@
-import unittest
 import tempfile
+import unittest
 from pathlib import Path
+
 import torch
 import torch.nn as nn
-from src.train import save_checkpoint, load_checkpoint
+
+from src.train import load_checkpoint, save_checkpoint
+
 
 class DummyModel(nn.Module):
     def __init__(self):
@@ -11,6 +14,12 @@ class DummyModel(nn.Module):
         self.fc = nn.Linear(10, 2)
     def forward(self, x):
         return self.fc(x)
+
+
+class DummyVocabularyModel(DummyModel):
+    def __init__(self, vocab_size):
+        super().__init__()
+        self.vocab_size = vocab_size
 
 class TestCheckpointing(unittest.TestCase):
     def setUp(self):
@@ -47,6 +56,20 @@ class TestCheckpointing(unittest.TestCase):
         loaded_model = DummyModel()
         loaded_ckpt = load_checkpoint(ckpt_path, loaded_model)
         self.assertEqual(loaded_ckpt["epoch"], 10)
+
+    def test_load_rejects_vocabulary_mismatch(self):
+        model = DummyVocabularyModel(vocab_size=2)
+        ckpt_path = self.dir_path / "model_vocab.pt"
+        state = {
+            "epoch": 1,
+            "model_state_dict": model.state_dict(),
+            "vocab_size": 2,
+        }
+        save_checkpoint(state, filepath=ckpt_path)
+
+        incompatible = DummyVocabularyModel(vocab_size=3)
+        with self.assertRaisesRegex(ValueError, "Checkpoint vocabulary has 2 classes"):
+            load_checkpoint(ckpt_path, incompatible)
 
 if __name__ == "__main__":
     unittest.main()

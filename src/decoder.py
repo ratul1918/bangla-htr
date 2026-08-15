@@ -4,7 +4,6 @@ CTC Greedy Decoder Module for Bangla-HTR.
 
 import sys
 from pathlib import Path
-from typing import List, Optional
 
 import torch
 
@@ -15,11 +14,12 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.vocabulary import BanglaVocabulary
 
+
 def greedy_ctc_decode(
     logits: torch.Tensor,
     vocab: BanglaVocabulary,
-    input_lengths: Optional[torch.Tensor] = None,
-) -> List[str]:
+    input_lengths: torch.Tensor | None = None,
+) -> list[str]:
     """
     Performs CTC greedy decoding on model output logits of shape (B, T, C).
     """

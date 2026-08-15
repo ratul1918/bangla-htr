@@ -3,15 +3,16 @@ Executes 05_model_training.ipynb sequentially, updates cell outputs/execution_co
 and saves the completed research notebook file after each cell.
 """
 
-import sys
 import json
+import sys
 import traceback
 import warnings
-from io import StringIO
 from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 import matplotlib
+
 matplotlib.use("Agg")
 
 warnings.filterwarnings("ignore")
@@ -26,7 +27,7 @@ def run_notebook():
     if not NOTEBOOK_PATH.exists():
         raise FileNotFoundError(f"Notebook not found at {NOTEBOOK_PATH}")
 
-    with open(NOTEBOOK_PATH, "r", encoding="utf-8") as f:
+    with open(NOTEBOOK_PATH, encoding="utf-8") as f:
         nb_data = json.load(f)
 
     sys.stderr.write("=" * 60 + "\n")

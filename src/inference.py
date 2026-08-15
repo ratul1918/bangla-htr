@@ -1,22 +1,21 @@
 """Line and paragraph inference for Bangla handwritten text recognition."""
 
-from pathlib import Path
-from typing import List, Tuple
 import sys
+from pathlib import Path
 
 import numpy as np
-from PIL import Image
 import torch
+from PIL import Image
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.config import CHECKPOINTS_DIR, DEVICE
+from src.decoder import greedy_ctc_decode
+from src.model import build_model
 from src.preprocessing import preprocess_line_image
 from src.vocabulary import BanglaVocabulary
-from src.model import build_model
-from src.decoder import greedy_ctc_decode
 
 
 def _load_model(checkpoint_path: Path, vocab: BanglaVocabulary, device: torch.device):
@@ -52,7 +51,7 @@ def predict_image(image_path: Path, checkpoint_path: Path = CHECKPOINTS_DIR / "b
 
 
 def segment_paragraph_lines(image_input, threshold: int = 220, min_height: int = 8,
-                            merge_gap: int = 12, margin: int = 8) -> List[Image.Image]:
+                            merge_gap: int = 12, margin: int = 8) -> list[Image.Image]:
     """Split a single-column paragraph/page into top-to-bottom line crops.
 
     The projection-based segmenter is intended for clean scans. Multi-column,

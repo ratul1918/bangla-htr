@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 
 import pandas as pd
-import torch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -83,7 +82,13 @@ def main() -> None:
     )
     optimizer = build_optimizer(model, config["training"])
     scheduler, interval = build_scheduler(optimizer, config["training"], len(train_loader))
-    run_dir = create_run_directory(config, args.smoke_test)
+    # Keep a resumed experiment in its original run directory so its metrics,
+    # plots, and checkpoints remain one continuous, auditable record.
+    run_dir = (
+        args.resume.expanduser().resolve().parent
+        if args.resume
+        else create_run_directory(config, args.smoke_test)
+    )
     save_config(config, run_dir / "config.yaml")
     vocabulary.save(run_dir / "vocabulary.json")
     ctc_summary = {

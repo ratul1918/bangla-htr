@@ -15,12 +15,12 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.metrics import (
     calculate_cer,
-    calculate_wer,
     calculate_exact_match,
+    calculate_wer,
     get_edit_operations,
     levenshtein_distance,
-    normalize_text
 )
+
 
 class TestMetrics(unittest.TestCase):
 
@@ -111,6 +111,16 @@ class TestMetrics(unittest.TestCase):
         self.assertGreater(batch_cer, 0.0)
         self.assertGreater(batch_wer, 0.0)
         self.assertAlmostEqual(exact_acc, (2.0 / 3.0) * 100.0)
+
+    def test_batch_metrics_reject_mismatched_lengths(self):
+        ground_truth = ["বাংলা", "লেখা"]
+        predictions = ["বাংলা"]
+        with self.assertRaises(ValueError):
+            calculate_cer(ground_truth, predictions)
+        with self.assertRaises(ValueError):
+            calculate_wer(ground_truth, predictions)
+        with self.assertRaises(ValueError):
+            calculate_exact_match(ground_truth, predictions)
 
 if __name__ == "__main__":
     unittest.main()

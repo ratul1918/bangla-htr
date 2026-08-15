@@ -48,9 +48,9 @@ model:
 
 training:
   device: auto
-  epochs: 100
-  batch_size: 4
-  gradient_accumulation_steps: 4
+  epochs: 5
+  batch_size: 1
+  gradient_accumulation_steps: 16
   optimizer: adamw
   learning_rate: 0.0003
   weight_decay: 0.0001

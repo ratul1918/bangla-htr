@@ -23,16 +23,17 @@ if venv_python.exists() and Path(sys.executable).resolve() != venv_python.resolv
         os.execv(str(venv_python), [str(venv_python), "src/environment_check.py"])
 
 # Perform explicit package imports
-import torch
-import torchvision
+import matplotlib
 import numpy
 import pandas
 import PIL
-from PIL import Image
-import matplotlib
+import torch
+import torchvision
 import tqdm
 import yaml
-from src.metrics import calculate_cer, calculate_wer, calculate_exact_match
+
+from src.metrics import calculate_cer, calculate_exact_match, calculate_wer
+
 
 def run_environment_check():
     mps_available = torch.backends.mps.is_available()
@@ -55,9 +56,16 @@ def run_environment_check():
     print(f"NumPy version:      {numpy.__version__}")
     print(f"Pandas version:     {pandas.__version__}")
     print(f"Pillow version:     {PIL.__version__}")
+    print(f"Matplotlib version: {matplotlib.__version__}")
+    print(f"tqdm version:       {tqdm.__version__}")
+    print(f"PyYAML version:     {yaml.__version__}")
     print(f"MPS available:      {mps_available}")
     print(f"MPS built:          {mps_built}")
     print(f"Selected device:    {selected_device}")
+    sample = ["বাংলা"]
+    assert calculate_cer(sample, sample) == 0.0
+    assert calculate_wer(sample, sample) == 0.0
+    assert calculate_exact_match(sample, sample) == 100.0
     print("=" * 60)
     print("All required package imports verified successfully.")
     print("=" * 60)

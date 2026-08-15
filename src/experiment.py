@@ -10,12 +10,11 @@ import pandas as pd
 import torch
 from torch.utils.data import Subset
 
-from src.configuration import PROJECT_ROOT, resolve_path
+from src.configuration import resolve_path
 from src.data.collate import CTCCollator
 from src.data.dataset import BanglaHTRDataset, create_dataloader
 from src.data.transforms import HandwritingTransform, ImageTransformConfig
 from src.data.vocabulary import GraphemeVocabulary
-from src.models.factory import build_model
 
 
 def build_vocabulary(config: dict[str, Any]) -> GraphemeVocabulary:
@@ -80,7 +79,10 @@ def build_loaders(
         normalized_pad_value=pad_value,
     )
     training = config["training"]
-    batch_size = 2 if smoke_test else int(training.get("batch_size", 16))
+    configured_batch_size = int(training.get("batch_size", 16))
+    if configured_batch_size < 1:
+        raise ValueError("training.batch_size must be at least 1")
+    batch_size = min(2, configured_batch_size) if smoke_test else configured_batch_size
     workers = 0 if smoke_test else int(training.get("num_workers", 0))
     seed = int(config["experiment"].get("seed", 42))
     common = {

@@ -1,0 +1,49 @@
+import pytest
+import torch
+
+from src.training.scheduler import build_scheduler
+
+
+def _optimizer():
+    return torch.optim.AdamW([torch.nn.Parameter(torch.tensor(1.0))], lr=3e-4)
+
+
+def test_onecycle_counts_optimizer_steps_after_accumulation():
+    scheduler, interval = build_scheduler(
+        _optimizer(),
+        {
+            "scheduler": "onecycle",
+            "epochs": 2,
+            "learning_rate": 3e-4,
+            "gradient_accumulation_steps": 4,
+        },
+        batches_per_epoch=10,
+    )
+    assert interval == "batch"
+    assert scheduler.total_steps == 6
+
+
+def test_warmup_cosine_uses_accumulated_optimizer_step_count():
+    scheduler, interval = build_scheduler(
+        _optimizer(),
+        {
+            "scheduler": "warmup_cosine",
+            "epochs": 2,
+            "warmup_steps": 1,
+            "gradient_accumulation_steps": 4,
+        },
+        batches_per_epoch=10,
+    )
+    assert interval == "batch"
+    schedule = scheduler.lr_lambdas[0]
+    assert schedule(0) == pytest.approx(1.0)
+    assert schedule(6) == pytest.approx(0.0)
+
+
+def test_scheduler_rejects_invalid_accumulation():
+    with pytest.raises(ValueError, match="gradient_accumulation_steps"):
+        build_scheduler(
+            _optimizer(),
+            {"scheduler": "warmup_cosine", "gradient_accumulation_steps": 0},
+            batches_per_epoch=10,
+        )

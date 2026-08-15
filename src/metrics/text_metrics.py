@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from src.data.vocabulary import graphemes, normalize_text
 
@@ -60,7 +60,7 @@ def corpus_metrics(references: list[str], hypotheses: list[str]) -> dict[str, fl
         raise ValueError("Reference and hypothesis counts differ")
     character_errors = character_total = word_errors = word_total = exact = 0
     total_edit_distance = 0
-    for reference, hypothesis in zip(references, hypotheses):
+    for reference, hypothesis in zip(references, hypotheses, strict=True):
         reference = normalize_text(reference)
         hypothesis = normalize_text(hypothesis)
         reference_graphemes = graphemes(reference)

@@ -5,7 +5,6 @@ Includes Apple Silicon MPS CPU fallback handling for CTCLoss.
 
 import sys
 from pathlib import Path
-from typing import Optional
 
 import torch
 import torch.nn as nn
@@ -17,10 +16,11 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.config import CTC_BLANK_INDEX
 
+
 def get_ctc_loss_fn(
     blank_index: int = CTC_BLANK_INDEX,
-    blank_idx: Optional[int] = None,
-    blank: Optional[int] = None,
+    blank_idx: int | None = None,
+    blank: int | None = None,
     zero_infinity: bool = True,
     **kwargs
 ) -> nn.CTCLoss:
@@ -37,7 +37,7 @@ def compute_ctc_loss(
     input_lengths: torch.Tensor,
     target_lengths: torch.Tensor,
     ctc_loss_fn: nn.CTCLoss
-) -> Optional[torch.Tensor]:
+) -> torch.Tensor | None:
     """
     Computes CTC loss for a batch:
     1. Converts logits shape from (B, T, C) to (T, B, C).

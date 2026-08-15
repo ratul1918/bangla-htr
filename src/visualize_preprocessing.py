@@ -7,22 +7,21 @@ Original -> Grayscale -> Resized -> Padded -> Normalized -> Augmented.
 Saves figures in outputs/plots/preprocessing_examples/.
 """
 
-import sys
 import json
-import random
+import sys
 from pathlib import Path
-import pandas as pd
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+
 import matplotlib.pyplot as plt
-import seaborn as sns
+import numpy as np
+import pandas as pd
+from PIL import Image
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.config import METADATA_DIR, OUTPUTS_DIR, PLOTS_DIR, IMAGE_HEIGHT, IMAGE_MAX_WIDTH
+from src.config import IMAGE_HEIGHT, IMAGE_MAX_WIDTH, METADATA_DIR, PLOTS_DIR
 from src.preprocessing import LineImagePreprocessor
 
 # Configure matplotlib for Bangla Unicode rendering

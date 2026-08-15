@@ -12,9 +12,9 @@ Runs a complete training loop with:
 - Training curves and prediction export
 """
 
+import json
 import os
 import sys
-import json
 import time
 from pathlib import Path
 
@@ -25,23 +25,33 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import torch
-import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader
 
 from src.config import (
-    METADATA_DIR, CHECKPOINTS_DIR, OUTPUTS_DIR, PLOTS_DIR,
-    BATCH_SIZE, NUM_WORKERS, PIN_MEMORY,
-    LEARNING_RATE, WEIGHT_DECAY, NUM_EPOCHS, DEVICE, GRADIENT_ACCUMULATION_STEPS, AMP_ENABLED,
-    IMAGE_MAX_WIDTH, IMAGE_HEIGHT
+    AMP_ENABLED,
+    BATCH_SIZE,
+    CHECKPOINTS_DIR,
+    DEVICE,
+    GRADIENT_ACCUMULATION_STEPS,
+    IMAGE_HEIGHT,
+    IMAGE_MAX_WIDTH,
+    LEARNING_RATE,
+    METADATA_DIR,
+    NUM_EPOCHS,
+    NUM_WORKERS,
+    OUTPUTS_DIR,
+    PIN_MEMORY,
+    PLOTS_DIR,
+    WEIGHT_DECAY,
 )
-from src.vocabulary import BanglaVocabulary
-from src.model import build_model, count_parameters, print_model_summary
 from src.dataset import BanglaHTRDataset, ctc_dynamic_collate_fn
-from src.losses import get_ctc_loss_fn, compute_ctc_loss
 from src.decoder import greedy_ctc_decode
-from src.train import train_one_epoch, validate_one_epoch, save_checkpoint
-from src.metrics import calculate_cer, calculate_wer, calculate_exact_match
+from src.losses import get_ctc_loss_fn
+from src.metrics import calculate_cer, calculate_exact_match, calculate_wer
+from src.model import build_model, count_parameters, print_model_summary
+from src.train import save_checkpoint, train_one_epoch, validate_one_epoch
+from src.vocabulary import BanglaVocabulary
 
 # ============================================================
 # CONFIGURATION
@@ -105,7 +115,7 @@ test_loader = DataLoader(
     collate_fn=ctc_dynamic_collate_fn, drop_last=False
 )
 
-print(f"\nDatasets loaded:")
+print("\nDatasets loaded:")
 print(f"  Train:      {len(train_dataset)} samples ({len(train_loader)} batches)")
 print(f"  Validation: {len(val_dataset)} samples ({len(val_loader)} batches)")
 print(f"  Test:       {len(test_dataset)} samples ({len(test_loader)} batches)")
@@ -287,11 +297,15 @@ predictions_dir = OUTPUTS_DIR / "predictions"
 predictions_dir.mkdir(parents=True, exist_ok=True)
 
 import pandas as pd
+
 pred_df = pd.DataFrame({
     "image_path": all_image_paths[:len(all_gt_texts)],
     "ground_truth": all_gt_texts,
     "prediction": all_pred_texts,
-    "cer": [calculate_cer(g, p) for g, p in zip(all_gt_texts, all_pred_texts)]
+    "cer": [
+        calculate_cer(g, p)
+        for g, p in zip(all_gt_texts, all_pred_texts, strict=True)
+    ]
 })
 pred_df.to_csv(predictions_dir / "test_predictions.csv", index=False, encoding="utf-8")
 
@@ -324,8 +338,8 @@ with open(OUTPUTS_DIR / "training_summary.json", "w", encoding="utf-8") as f:
     json.dump(summary, f, indent=2, ensure_ascii=False)
 
 print(f"\nResults saved to {OUTPUTS_DIR}")
-print(f"  training_summary.json")
-print(f"  predictions/test_predictions.csv")
+print("  training_summary.json")
+print("  predictions/test_predictions.csv")
 
 # ============================================================
 # 8. TRAINING CURVES (matplotlib)

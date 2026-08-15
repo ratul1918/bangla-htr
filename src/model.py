@@ -22,7 +22,6 @@ Supports Apple Silicon MPS, NVIDIA CUDA, and CPU fallback.
 import math
 import sys
 from pathlib import Path
-from typing import Tuple, Dict, Optional
 
 import torch
 import torch.nn as nn
@@ -33,10 +32,16 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.config import (
-    IN_CHANNELS, RESNET_OUT_CHANNELS, D_MODEL, NHEAD,
-    NUM_ENCODER_LAYERS, DIM_FEEDFORWARD, DROPOUT, DEVICE
+from src.config import (
+    D_MODEL,
+    DEVICE,
+    DIM_FEEDFORWARD,
+    DROPOUT,
+    IN_CHANNELS,
+    NHEAD,
+    RESNET_OUT_CHANNELS,
 )
+
 
 class PositionalEncoding(nn.Module):
     """Sinusoidal Positional Encoding for Sequence Embeddings (batch_first=True)."""
@@ -144,7 +149,7 @@ class BanglaHTR(nn.Module):
     def forward(
         self,
         x: torch.Tensor,
-        input_lengths: Optional[torch.Tensor] = None,
+        input_lengths: torch.Tensor | None = None,
         debug: bool = False,
     ) -> torch.Tensor:
         """
@@ -199,13 +204,13 @@ class BanglaHTR(nn.Module):
 
         return logits
 
-def count_parameters(model: nn.Module) -> Tuple[int, int]:
+def count_parameters(model: nn.Module) -> tuple[int, int]:
     """Returns (trainable_parameters, total_parameters) count for a PyTorch model."""
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total = sum(p.numel() for p in model.parameters())
     return trainable, total
 
-def print_model_summary(model: BanglaHTR, input_shape: Tuple[int, int, int, int] = (1, 1, 64, 1024)):
+def print_model_summary(model: BanglaHTR, input_shape: tuple[int, int, int, int] = (1, 1, 64, 1024)):
     """Prints a detailed model summary, parameter breakdown, and hardware device info."""
     trainable_params, total_params = count_parameters(model)
     device = next(model.parameters()).device if list(model.parameters()) else "cpu"
@@ -213,7 +218,7 @@ def print_model_summary(model: BanglaHTR, input_shape: Tuple[int, int, int, int]
     print("\n" + "="*80)
     print("               BANGLA-HTR MODEL ARCHITECTURE SUMMARY               ")
     print("="*80)
-    print(f"  Architecture       : ResNet18 CNN + Transformer Encoder + Linear CTC")
+    print("  Architecture       : ResNet18 CNN + Transformer Encoder + Linear CTC")
     print(f"  Hardware Device    : {device} (Supported: Apple Silicon MPS, CUDA, CPU)")
     print(f"  Input Shape (B,C,H,W): {input_shape}")
     print(f"  Embedding d_model  : {model.d_model}")

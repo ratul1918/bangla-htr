@@ -3,6 +3,7 @@ Import Test Suite for Bangla-HTR.
 Verifies that every module under src. can be imported cleanly without errors.
 """
 
+import subprocess
 import sys
 import traceback
 from pathlib import Path
@@ -52,6 +53,25 @@ def run_import_tests():
     print("="*60)
 
     assert failed_count == 0, f"{failed_count} module imports failed!"
+
+
+def test_all_declared_modules_import():
+    run_import_tests()
+
+
+def test_compatibility_config_can_be_imported_first():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from configs.config import IMAGE_HEIGHT; assert IMAGE_HEIGHT == 64",
+        ],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
 
 if __name__ == "__main__":
     run_import_tests()

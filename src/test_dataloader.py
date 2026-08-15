@@ -9,17 +9,17 @@ Saves visualization plot in outputs/plots/dataloader_samples.png.
 
 import sys
 from pathlib import Path
+
 import matplotlib.pyplot as plt
-import torch
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.config import METADATA_DIR, OUTPUTS_DIR, PLOTS_DIR, BATCH_SIZE
+from src.config import BATCH_SIZE, METADATA_DIR, PLOTS_DIR
+from src.dataset import create_htr_dataloader
 from src.vocabulary import BanglaVocabulary
-from src.dataset import create_htr_dataloader, BanglaHTRDataset
 
 # Configure matplotlib font
 plt.rcParams['font.sans-serif'] = ['Bangla MN', 'Kohinoor Bangla', 'Bangla Sangam MN', 'Arial Unicode MS', 'DejaVu Sans']
