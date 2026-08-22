@@ -1,7 +1,7 @@
 # Bangla Handwritten Text Recognition Research Framework
 
 This repository provides a reproducible, writer-independent framework for offline Bangla handwritten text recognition (HTR). It supports variable-length words and lines with three directly comparable CTC systems:
-
+ 
 - CNN → BiLSTM → CTC
 - ResNet-18 → BiLSTM → CTC
 - ResNet-18 → Transformer Encoder → CTC
