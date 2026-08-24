@@ -46,6 +46,7 @@ def main() -> None:
         data_root=resolve_path(data["root"]),
         hash_images=False,
         inspect_images=False,
+        max_label_graphemes=int(data.get("max_label_graphemes", 200)),
     )
     if not split_report["passed"] and not data.get("allow_leakage", False):
         raise SystemExit(f"Serious data leakage detected: {split_report['serious']}")
@@ -102,6 +103,13 @@ def main() -> None:
         **environment_metadata(seed),
         "device": describe_device(device),
         "parameters": count_parameters(model),
+        "vocabulary": {
+            "strategy": vocabulary.strategy,
+            "classes": len(vocabulary),
+            "rare_tokens_below_10": sum(
+                frequency < 10 for frequency in vocabulary.frequencies.values()
+            ),
+        },
         "split_validation": split_report,
         "ctc_feasibility": ctc_summary,
     }

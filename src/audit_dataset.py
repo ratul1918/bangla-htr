@@ -15,8 +15,6 @@ import random
 import re
 import sys
 import unicodedata
-import xml.etree.ElementTree as ET
-import zipfile
 from pathlib import Path
 
 import pandas as pd
@@ -32,6 +30,7 @@ from src.config import (
     OUTPUTS_DIR,
     RAW_DATA_DIR,
 )
+from src.data.ground_truth import find_writer_workbook, parse_xlsx_word_map
 
 
 # ============================================================
@@ -39,56 +38,7 @@ from src.config import (
 # ============================================================
 def parse_xlsx_universal(path: Path) -> dict:
     """Extracts Word ID -> Bangla Text mapping from BN-HTRd Excel file."""
-    word_map = {}
-    if not path.exists():
-        return word_map
-    try:
-        with zipfile.ZipFile(path, 'r') as z:
-            sst = []
-            if 'xl/sharedStrings.xml' in z.namelist():
-                tree = ET.fromstring(z.read('xl/sharedStrings.xml'))
-                for elem in tree.iter():
-                    if elem.tag.endswith('t'):
-                        sst.append(elem.text if elem.text is not None else '')
-            sheet_files = [f for f in z.namelist() if f.startswith('xl/worksheets/sheet') and f.endswith('.xml')]
-            for sfile in sheet_files:
-                sheet_tree = ET.fromstring(z.read(sfile))
-                ns = {'ns': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
-                for row in sheet_tree.findall('.//ns:row', ns):
-                    cells = row.findall('ns:c', ns)
-                    row_vals = []
-                    for cell in cells:
-                        t = cell.get('t')
-                        val_elem = cell.find('ns:v', ns)
-                        val = val_elem.text if val_elem is not None else ''
-                        if t == 's' and val.isdigit() and int(val) < len(sst):
-                            val = sst[int(val)]
-                        elif t == 'inlineStr':
-                            is_elem = cell.find('ns:is', ns)
-                            if is_elem is not None:
-                                t_elem = is_elem.find('ns:t', ns)
-                                if t_elem is not None and t_elem.text:
-                                    val = t_elem.text
-                        row_vals.append(val)
-                    if len(row_vals) >= 2:
-                        v1, v2 = str(row_vals[0]).strip(), str(row_vals[1]).strip()
-                        id_pattern = re.compile(r'^\d+_\d+_\d+_\d+$')
-                        if id_pattern.match(v1):
-                            word_map[v1] = v2
-                        elif id_pattern.match(v2):
-                            word_map[v2] = v1
-            if len(word_map) < 5 and sst:
-                id_pattern = re.compile(r'^\d+_\d+_\d+_\d+$')
-                for i in range(len(sst) - 1):
-                    s1 = sst[i].strip()
-                    s2 = sst[i+1].strip()
-                    if id_pattern.match(s1) and not id_pattern.match(s2):
-                        word_map[s1] = s2
-                    elif id_pattern.match(s2) and not id_pattern.match(s1):
-                        word_map[s2] = s1
-    except Exception:
-        pass
-    return word_map
+    return parse_xlsx_word_map(path).word_map
 
 
 # ============================================================
@@ -164,7 +114,9 @@ def run_full_audit():
         writer_ids.add(writer_id)
         
         # Load word-level ground truth from xlsx
-        w_map = parse_xlsx_universal(gt_root / writer_id / f"{writer_id}.xlsx")
+        w_map = parse_xlsx_universal(
+            find_writer_workbook(gt_root / writer_id, writer_id)
+        )
         
         # Load full-page ground truth text
         gt_data = load_fullpage_gt_lines(gt_root, writer_id)

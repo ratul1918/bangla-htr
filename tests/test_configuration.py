@@ -30,3 +30,14 @@ def test_decoder_type_is_validated(valid_config):
     config["decoder"]["type"] = "unknown"
     with pytest.raises(ValueError, match="decoder.type"):
         validate_config(config)
+
+
+def test_verified_colab_config_uses_safe_defaults():
+    config = load_config("configs/colab_verified.yaml")
+
+    assert config["data"]["tokenization"] == "codepoint"
+    assert config["model"]["pretrained"] is True
+    assert config["model"]["transformer_layers"] == 2
+    assert config["training"]["encoder_learning_rate"] < config["training"][
+        "learning_rate"
+    ]

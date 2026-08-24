@@ -43,6 +43,14 @@ def _short_subset(dataset: BanglaHTRDataset, count: int) -> Subset:
     return Subset(dataset, indices)
 
 
+def _deterministic_subset(dataset: BanglaHTRDataset, count: int, seed: int) -> Subset:
+    count = min(max(1, count), len(dataset))
+    indices = torch.randperm(len(dataset), generator=torch.Generator().manual_seed(seed))[
+        :count
+    ].tolist()
+    return Subset(dataset, indices)
+
+
 def build_loaders(
     config: dict[str, Any],
     vocabulary: GraphemeVocabulary,
@@ -69,9 +77,21 @@ def build_loaders(
         data_root,
         excluded_image_paths=exclusions.get("val"),
     )
+    seed = int(config["experiment"].get("seed", 42))
     if smoke_test:
         train_dataset = _short_subset(train_dataset, 8)
         val_dataset = _short_subset(val_dataset, 4)
+    else:
+        train_limit = config["data"].get("train_limit")
+        val_limit = config["data"].get("val_limit")
+        if train_limit is not None:
+            train_dataset = _deterministic_subset(
+                train_dataset, int(train_limit), seed
+            )
+        if val_limit is not None:
+            val_dataset = _deterministic_subset(
+                val_dataset, int(val_limit), seed + 1
+            )
     pad_value = (image_config.pad_value - image_config.mean) / image_config.std
     collator = CTCCollator(
         model.output_lengths,
@@ -84,7 +104,6 @@ def build_loaders(
         raise ValueError("training.batch_size must be at least 1")
     batch_size = min(2, configured_batch_size) if smoke_test else configured_batch_size
     workers = 0 if smoke_test else int(training.get("num_workers", 0))
-    seed = int(config["experiment"].get("seed", 42))
     common = {
         "collate_fn": collator,
         "batch_size": batch_size,

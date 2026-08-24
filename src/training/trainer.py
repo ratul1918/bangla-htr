@@ -110,6 +110,8 @@ class Trainer:
         hypotheses: list[str] = []
         total_loss = 0.0
         batches = 0
+        blank_frames = 0
+        valid_frames = 0
         for batch_index, batch in enumerate(tqdm(loader, desc="validate", leave=False)):
             if max_batches is not None and batch_index >= max_batches:
                 break
@@ -124,9 +126,18 @@ class Trainer:
             )
             references.extend(batch["texts"])
             hypotheses.extend(greedy_decode(logits, self.vocabulary, input_lengths))
+            best = logits.argmax(dim=-1)
+            for sample_index, length in enumerate(input_lengths.tolist()):
+                valid = best[sample_index, : int(length)]
+                blank_frames += int((valid == self.vocabulary.blank_id).sum())
+                valid_frames += int(length)
             total_loss += float(loss)
             batches += 1
-        return {"loss": total_loss / max(1, batches), **corpus_metrics(references, hypotheses)}
+        return {
+            "loss": total_loss / max(1, batches),
+            "blank_rate": blank_frames / max(1, valid_frames),
+            **corpus_metrics(references, hypotheses),
+        }
 
     def _state(self, epoch: int) -> dict[str, Any]:
         return checkpoint_state(
@@ -172,6 +183,7 @@ class Trainer:
                 self.scheduler.step()
             elif self.scheduler and self.scheduler_interval == "metric":
                 self.scheduler.step(validation["cer"])
+            learning_rates = [group["lr"] for group in self.optimizer.param_groups]
             row = {
                 "epoch": epoch,
                 "train_loss": train_loss,
@@ -179,7 +191,19 @@ class Trainer:
                 "val_cer": validation["cer"],
                 "val_wer": validation["wer"],
                 "val_exact_accuracy": validation["exact_accuracy"],
-                "learning_rate": self.optimizer.param_groups[0]["lr"],
+                "val_blank_rate": validation["blank_rate"],
+                "val_prediction_reference_ratio": validation[
+                    "prediction_reference_ratio"
+                ],
+                "val_word_prediction_reference_ratio": validation[
+                    "word_prediction_reference_ratio"
+                ],
+                "val_character_insertions": validation["character_insertions"],
+                "val_character_deletions": validation["character_deletions"],
+                "val_word_insertions": validation["word_insertions"],
+                "val_word_deletions": validation["word_deletions"],
+                "learning_rate": max(learning_rates),
+                "encoder_learning_rate": min(learning_rates),
                 "epoch_seconds": time.perf_counter() - started,
             }
             self.history.append(row)
@@ -195,6 +219,16 @@ class Trainer:
             # cannot actually be resumed.
             append_csv(self.run_dir / "metrics.csv", row)
             write_json(self.run_dir / "metrics.json", self.history)
+            print(
+                f"Epoch {epoch}/{epochs} | "
+                f"train_loss={train_loss:.4f} | val_loss={validation['loss']:.4f} | "
+                f"CER={validation['cer']:.4f} | WER={validation['wer']:.4f} | "
+                f"blank={validation['blank_rate']:.3f} | "
+                f"length_ratio={validation['prediction_reference_ratio']:.3f} | "
+                f"best_CER={self.best_val_cer:.4f}",
+                flush=True,
+            )
             if should_stop:
+                print(f"Early stopping after epoch {epoch}", flush=True)
                 break
         return self.history

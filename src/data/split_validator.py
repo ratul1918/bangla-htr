@@ -13,6 +13,7 @@ import torch
 from PIL import Image
 
 from src.data.collate import required_ctc_timesteps
+from src.data.ground_truth import WORD_ID_PATTERN
 from src.data.vocabulary import GraphemeVocabulary, graphemes, normalize_text
 
 REQUIRED_COLUMNS = {"image_path", "text"}
@@ -64,6 +65,13 @@ def validate_splits(
         empty_labels = int(frame["text"].astype(str).str.len().eq(0).sum())
         duplicate_paths = int(frame["image_path"].duplicated().sum())
         non_nfc = int(sum(text != normalize_text(text) for text in frame["text"].astype(str)))
+        word_id_placeholders = int(
+            sum(
+                bool(WORD_ID_PATTERN.fullmatch(token))
+                for text in frame["text"].astype(str)
+                for token in text.split()
+            )
+        )
         too_long = int(
             sum(len(graphemes(text)) > max_label_graphemes for text in frame["text"].astype(str))
         )
@@ -88,14 +96,27 @@ def validate_splits(
             "empty_labels": empty_labels,
             "duplicate_paths": duplicate_paths,
             "non_nfc_labels": non_nfc,
+            "word_id_placeholders": word_id_placeholders,
             "labels_over_max_graphemes": too_long,
             "missing_images": missing_images,
             "corrupted_images": corrupted_images,
         }
-        if empty_labels or duplicate_paths or non_nfc or too_long or missing_images or corrupted_images:
+        if (
+            empty_labels
+            or duplicate_paths
+            or non_nfc
+            or word_id_placeholders
+            or too_long
+            or missing_images
+            or corrupted_images
+        ):
             report["issues"].append({split: report["splits"][split]})
         if empty_labels or missing_images or corrupted_images:
             report["serious"].append(f"{split} has unusable samples")
+        if word_id_placeholders:
+            report["serious"].append(
+                f"{split} labels contain {word_id_placeholders} filename-like word IDs"
+            )
         if hash_images:
             for image_path, label in zip(resolved, frame["text"].astype(str), strict=True):
                 if image_path.is_file():

@@ -10,19 +10,24 @@ The code is ready for controlled experiments; it does **not** claim unmeasured a
 
 ## Dataset and split protocol
 
-The checked-in code expects CSV files with at least `image_path` and `text`; `writer_id` is required for writer-independent verification and writer-level analysis. The current local metadata contains 14,193 line samples from 150 writers:
+The checked-in code expects CSV files with at least `image_path` and `text`; `writer_id` is required for writer-independent verification and writer-level analysis. Correctly parsed local metadata contains 14,100 complete line samples from 149 usable writers:
 
 | Split | Samples | Writers |
 |---|---:|---:|
-| Train | 11,208 | 120 |
-| Validation | 1,638 | 15 |
-| Test | 1,347 | 15 |
+| Train | 11,082 | 119 |
+| Validation | 1,626 | 15 |
+| Test | 1,392 | 15 |
 
-The actual local data differs from the 21,234-word/260-writer description in the original brief. No sample was redistributed. The current split has zero writer and image-path overlap. Whole-dataset CTC diagnostics identify 352 rows (269 train, 71 validation, 12 test) whose label cannot align to the paired resized image; several are clear crop/label mismatches. These rows are excluded consistently from every architecture through a per-run `ctc_exclusions.csv` manifest—not deleted, silently skipped, or made feasible by label-dependent stretching. Run the complete byte-hash, image-integrity, and CTC validation before training:
+The actual local data differs from the 21,234-word/260-writer description in the original brief. No sample was redistributed. The current split has zero writer and image-path overlap. The metadata rebuild excludes 284 incomplete or contradictory annotations; writer 84 is unusable because its workbook contains another writer's IDs. With codepoint tokenization, whole-dataset CTC diagnostics identify 132 additional rows (119 train, 3 validation, 10 test) whose label cannot align to the resized image. These rows are excluded consistently through a per-run `ctc_exclusions.csv` manifest—not deleted, silently skipped, or made feasible by label-dependent stretching. Run the complete byte-hash, image-integrity, and CTC validation before training:
 
 ```bash
-python scripts/verify_dataset.py --config configs/transformer_ctc.yaml
+python scripts/verify_dataset.py --config configs/colab_verified.yaml
 ```
+
+The BN-HTRd XLSX files can contain rich-text shared strings. Always regenerate
+metadata with `scripts/rebuild_metadata.py`; training now refuses labels that
+still contain filename-like word IDs. The guarded Colab sequence is documented
+in [`COLAB_VERIFIED.md`](COLAB_VERIFIED.md).
 
 Training refuses serious writer or path leakage unless the configuration explicitly opts out. CTC-infeasible rows follow the declared `data.ctc_infeasible_policy`; the default research protocol is `exclude_with_manifest`, shared across baselines. Do not tune architecture, decoding, or augmentation using the test set. Use training for weight updates, validation for early stopping and model selection, and test exactly after the configuration is frozen.
 

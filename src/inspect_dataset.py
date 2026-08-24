@@ -7,8 +7,6 @@ and outputs 5 real image -> annotation -> text examples.
 
 import os
 import sys
-import xml.etree.ElementTree as ET
-import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -21,43 +19,12 @@ from src.config import (
     OUTPUTS_DIR,
     RAW_DATA_DIR,
 )
+from src.data.ground_truth import parse_xlsx_word_map as _parse_xlsx_word_map
 
 
 def parse_xlsx_word_map(xlsx_path: Path) -> dict:
     """Extracts Word ID -> Bangla Text mapping from a BN-HTRd Excel ground truth file."""
-    word_map = {}
-    if not xlsx_path.exists():
-        return word_map
-    try:
-        with zipfile.ZipFile(xlsx_path, 'r') as z:
-            sst = []
-            if 'xl/sharedStrings.xml' in z.namelist():
-                tree = ET.fromstring(z.read('xl/sharedStrings.xml'))
-                for elem in tree.iter():
-                    if elem.tag.endswith('t'):
-                        sst.append(elem.text if elem.text is not None else '')
-            if 'xl/worksheets/sheet1.xml' in z.namelist():
-                sheet_tree = ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
-                ns = {'ns': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
-                for row in sheet_tree.findall('.//ns:row', ns):
-                    cells = row.findall('ns:c', ns)
-                    row_vals = []
-                    for cell in cells:
-                        t = cell.get('t')
-                        val_elem = cell.find('ns:v', ns)
-                        val = val_elem.text if val_elem is not None else ''
-                        if t == 's' and val.isdigit() and int(val) < len(sst):
-                            val = sst[int(val)]
-                        row_vals.append(val)
-                    if len(row_vals) >= 2:
-                        v1, v2 = str(row_vals[0]).strip(), str(row_vals[1]).strip()
-                        if len(v1.split('_')) == 4:
-                            word_map[v1] = v2
-                        elif len(v2.split('_')) == 4:
-                            word_map[v2] = v1
-    except Exception:
-        pass
-    return word_map
+    return _parse_xlsx_word_map(xlsx_path).word_map
 
 def inspect_dataset(raw_dir: Path = RAW_DATA_DIR) -> str:
     lines_output = []

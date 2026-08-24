@@ -60,18 +60,29 @@ def corpus_metrics(references: list[str], hypotheses: list[str]) -> dict[str, fl
         raise ValueError("Reference and hypothesis counts differ")
     character_errors = character_total = word_errors = word_total = exact = 0
     total_edit_distance = 0
+    character_operations = {"substitutions": 0, "deletions": 0, "insertions": 0}
+    word_operations = {"substitutions": 0, "deletions": 0, "insertions": 0}
+    predicted_graphemes = predicted_words = 0
     for reference, hypothesis in zip(references, hypotheses, strict=True):
         reference = normalize_text(reference)
         hypothesis = normalize_text(hypothesis)
         reference_graphemes = graphemes(reference)
         hypothesis_graphemes = graphemes(hypothesis)
-        distance = edit_distance(reference_graphemes, hypothesis_graphemes)
+        operations = edit_operations(reference_graphemes, hypothesis_graphemes)
+        distance = sum(operations.values())
+        for name, count in operations.items():
+            character_operations[name] += count
         character_errors += distance
         total_edit_distance += distance
         character_total += len(reference_graphemes)
+        predicted_graphemes += len(hypothesis_graphemes)
         reference_words, hypothesis_words = reference.split(), hypothesis.split()
-        word_errors += edit_distance(reference_words, hypothesis_words)
+        operations = edit_operations(reference_words, hypothesis_words)
+        word_errors += sum(operations.values())
+        for name, count in operations.items():
+            word_operations[name] += count
         word_total += len(reference_words)
+        predicted_words += len(hypothesis_words)
         exact += reference == hypothesis
     sample_count = len(references)
     return {
@@ -83,6 +94,16 @@ def corpus_metrics(references: list[str], hypotheses: list[str]) -> dict[str, fl
         "average_edit_distance": total_edit_distance / sample_count if sample_count else 0.0,
         "character_errors": character_errors,
         "reference_graphemes": character_total,
+        "predicted_graphemes": predicted_graphemes,
+        "prediction_reference_ratio": predicted_graphemes / max(1, character_total),
+        "character_substitutions": character_operations["substitutions"],
+        "character_deletions": character_operations["deletions"],
+        "character_insertions": character_operations["insertions"],
         "word_errors": word_errors,
         "reference_words": word_total,
+        "predicted_words": predicted_words,
+        "word_prediction_reference_ratio": predicted_words / max(1, word_total),
+        "word_substitutions": word_operations["substitutions"],
+        "word_deletions": word_operations["deletions"],
+        "word_insertions": word_operations["insertions"],
     }

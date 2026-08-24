@@ -13,6 +13,7 @@ data/processed/
 data/metadata/*.csv
 data/metadata/*.json
 data/metadata/*.txt
+data/metadata/backups/
 checkpoints/*
 !checkpoints/.gitkeep
 
