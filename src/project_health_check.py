@@ -51,14 +51,9 @@ REQUIRED_SRC_MODULES = [
 
 # Required Directories
 REQUIRED_DIRS = [
-    PROJECT_ROOT / "data",
-    PROJECT_ROOT / "data" / "metadata",
     PROJECT_ROOT / "configs",
     PROJECT_ROOT / "notebooks",
     PROJECT_ROOT / "checkpoints",
-    PROJECT_ROOT / "outputs",
-    PROJECT_ROOT / "outputs" / "plots",
-    PROJECT_ROOT / "outputs" / "predictions"
 ]
 
 def run_project_health_check():

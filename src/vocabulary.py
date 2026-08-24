@@ -51,6 +51,11 @@ class BanglaVocabulary:
         # Reserve Index 0 for CTC <BLANK> token
         self.char2idx[self.blank_token] = self.blank_index
         self.idx2char[self.blank_index] = self.blank_token
+        # A newly constructed vocabulary must be safe to encode unknown input
+        # even before training metadata is available (for example in a clean
+        # clone or a unit test).
+        self.char2idx[self.unk_token] = 1
+        self.idx2char[1] = self.unk_token
 
     @property
     def blank_idx(self) -> int:
