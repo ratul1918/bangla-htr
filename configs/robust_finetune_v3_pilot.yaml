@@ -1,0 +1,62 @@
+extends: colab_verified.yaml
+
+experiment:
+  name: robust_finetune_v3_pilot
+
+# Dataset lines are already segmented and clean. Expensive deskewing, dominant-band
+# selection, and margin trimming belong to external inference, not every training
+# and validation sample.
+preprocessing:
+  enabled: false
+
+# Fine-tune conservatively. Each probability is intentionally small so the model
+# continues seeing mostly baseline-like lines while learning modest scan damage.
+augmentation:
+  enabled: true
+  probability: 0.30
+  rotation_degrees: 1.5
+  scale_min: 0.97
+  scale_max: 1.03
+  brightness: 0.06
+  contrast: 0.10
+  blur_probability: 0.08
+  noise_probability: 0.08
+  noise_std: 0.01
+  shear_probability: 0.06
+  shear_degrees: 1.5
+  shadow_probability: 0.06
+  compression_probability: 0.06
+  jpeg_quality_min: 65
+  jpeg_quality_max: 92
+  stroke_probability: 0.04
+  crop_jitter_fraction: 0.005
+  neighboring_fragment_probability: 0.02
+
+model:
+  dropout: 0.10
+
+training:
+  # Three epochs are a promotion gate, not the final training horizon. A passing
+  # pilot is resumed to 12 epochs with a command-line override.
+  epochs: 3
+  learning_rate: 0.00003
+  encoder_learning_rate: 0.000005
+  weight_decay: 0.0001
+  warmup_steps: 50
+  freeze_encoder_epochs: 0
+  num_workers: 2
+  pin_memory: true
+  persistent_workers: true
+  prefetch_factor: 2
+
+early_stopping:
+  patience: 3
+  min_delta: 0.0005
+
+# Before spending an epoch, evaluate the initialized checkpoint through the exact
+# V3 validation path. Training aborts if the clean baseline has been changed.
+initialization_guard:
+  enabled: true
+  max_val_cer: 0.17
+  max_val_wer: 0.36
+

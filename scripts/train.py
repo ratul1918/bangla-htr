@@ -166,6 +166,35 @@ def main() -> None:
     )
     if args.resume:
         trainer.resume(args.resume)
+    guard = config.get("initialization_guard", {})
+    if (
+        args.init_checkpoint
+        and not args.smoke_test
+        and bool(guard.get("enabled", False))
+    ):
+        print(
+            "Running initialization validation guard before training...",
+            flush=True,
+        )
+        initial_validation = trainer.validate(val_loader)
+        write_json(run_dir / "initial_validation.json", initial_validation)
+        initial_cer = float(initial_validation["cer"])
+        initial_wer = float(initial_validation["wer"])
+        maximum_cer = float(guard["max_val_cer"])
+        maximum_wer = float(guard["max_val_wer"])
+        print(
+            f"Initialization validation | CER={initial_cer:.4f} "
+            f"(maximum {maximum_cer:.4f}) | WER={initial_wer:.4f} "
+            f"(maximum {maximum_wer:.4f})",
+            flush=True,
+        )
+        if initial_cer > maximum_cer or initial_wer > maximum_wer:
+            raise SystemExit(
+                "INITIALIZATION GUARD FAILED: the checkpoint does not reproduce "
+                "acceptable clean validation quality through this configuration. "
+                "Training was not started."
+            )
+        print("INITIALIZATION GUARD PASS: starting training.", flush=True)
     epochs = 1 if args.smoke_test else int(config["training"]["epochs"])
     if args.overfit_one_batch:
         epochs = int(config["training"].get("overfit_epochs", 30))

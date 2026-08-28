@@ -53,6 +53,29 @@ def test_robust_finetune_configs_are_valid_and_reset_learning_rates():
     assert height96["image"]["height"] == 96
 
 
+def test_v3_pilot_preserves_clean_validation_and_limits_cost():
+    config = load_config("configs/robust_finetune_v3_pilot.yaml")
+
+    assert config["preprocessing"]["enabled"] is False
+    assert config["training"]["epochs"] == 3
+    assert config["training"]["num_workers"] == 2
+    assert config["training"]["pin_memory"] is True
+    assert config["training"]["learning_rate"] == 0.00003
+    assert config["training"]["encoder_learning_rate"] == 0.000005
+    assert config["initialization_guard"]["max_val_cer"] == 0.17
+
+
+def test_initialization_guard_requires_nonnegative_thresholds(valid_config):
+    config = copy.deepcopy(valid_config)
+    config["initialization_guard"] = {
+        "enabled": True,
+        "max_val_cer": -0.1,
+        "max_val_wer": 0.4,
+    }
+    with pytest.raises(ValueError, match="max_val_cer"):
+        validate_config(config)
+
+
 def test_negative_encoder_freeze_is_rejected(valid_config):
     config = copy.deepcopy(valid_config)
     config["training"]["freeze_encoder_epochs"] = -1

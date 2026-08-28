@@ -65,8 +65,9 @@ class Trainer:
         self.encoder_frozen = frozen
 
     def _move(self, batch: dict[str, Any]) -> dict[str, Any]:
+        non_blocking = self.device.type == "cuda"
         for key in ("images", "widths", "targets", "target_lengths", "required_timesteps"):
-            batch[key] = batch[key].to(self.device)
+            batch[key] = batch[key].to(self.device, non_blocking=non_blocking)
         return batch
 
     def train_epoch(self, loader, max_batches: int | None = None) -> float:

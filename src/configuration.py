@@ -100,6 +100,15 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ValueError("training.freeze_encoder_epochs must be an integer") from error
     if freeze_encoder_epochs < 0:
         raise ValueError("training.freeze_encoder_epochs cannot be negative")
+    guard = config.get("initialization_guard", {})
+    if guard.get("enabled", False):
+        for key in ("max_val_cer", "max_val_wer"):
+            try:
+                threshold = float(guard[key])
+            except (KeyError, TypeError, ValueError) as error:
+                raise ValueError(f"initialization_guard.{key} must be numeric") from error
+            if threshold < 0:
+                raise ValueError(f"initialization_guard.{key} cannot be negative")
     preprocessing = config.get("preprocessing", {})
     try:
         maximum_skew = float(preprocessing.get("max_skew_degrees", 3.0))

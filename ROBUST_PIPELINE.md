@@ -97,7 +97,12 @@ python -u scripts/evaluate_clean_suite.py \
 The suite is a regression smoke check, not a replacement for writer-independent
 validation.
 
-## Colab robustness fine-tuning
+## Colab V3 robustness fine-tuning
+
+V2 is retained only as a failed, auditable experiment. It applied a multi-angle
+deskew search to every clean dataset sample, made validation incomparable with
+the baseline, and took roughly 27--31 minutes per epoch. V3 keeps cleanup at the
+external inference boundary and uses only mild random degradation in training.
 
 After the verified dataset and corrected metadata variables are available:
 
@@ -108,7 +113,7 @@ import sys
 sys.path.insert(0, str(PROJECT_DIR))
 from src.configuration import load_config, save_config
 
-runtime = load_config(PROJECT_DIR / "configs/robust_finetune_v2.yaml")
+runtime = load_config(PROJECT_DIR / "configs/robust_finetune_v3_pilot.yaml")
 runtime["data"].update(
     root=str(DATA_ROOT),
     train_csv=str(CORRECTED_METADATA / "train.csv"),
@@ -116,60 +121,76 @@ runtime["data"].update(
     test_csv=str(CORRECTED_METADATA / "test.csv"),
 )
 runtime["experiment"]["output_dir"] = str(DRIVE_PROJECT / "experiments")
-runtime["training"].update(
-    device="cuda",
-    num_workers=2,
-    pin_memory=True,
-    persistent_workers=True,
-)
-ROBUST_CONFIG = Path("/content/robust_finetune_v2.yaml")
-save_config(runtime, ROBUST_CONFIG)
+runtime["training"]["device"] = "cuda"
+ROBUST_V3_CONFIG = Path("/content/robust_finetune_v3_pilot.yaml")
+save_config(runtime, ROBUST_V3_CONFIG)
 ```
 
-Run a checkpoint-compatible smoke test before the full candidate:
+Copy only referenced dataset images from Drive to fast ephemeral storage. This
+is resumable within the same runtime and does not alter Drive:
 
 ```python
-import subprocess
-import sys
+project_path = str(PROJECT_DIR)
+config_path = str(ROBUST_V3_CONFIG)
 
-subprocess.run(
-    [
-        sys.executable, "-u", str(PROJECT_DIR / "scripts/train.py"),
-        "--config", str(ROBUST_CONFIG),
-        "--init-checkpoint", str(BASELINE_BEST_CHECKPOINT),
-        "--smoke-test",
-    ],
-    cwd=PROJECT_DIR,
-    check=True,
-)
+%cd $project_path
+!PYTHONUNBUFFERED=1 python -u scripts/stage_dataset.py \
+  --config "$config_path" \
+  --destination /content/bangla_htr_dataset \
+  --workers 4
+
+runtime["data"]["root"] = "/content/bangla_htr_dataset"
+save_config(runtime, ROBUST_V3_CONFIG)
 ```
 
-Then start the 12-epoch validation-controlled candidate:
+Run a checkpoint-compatible smoke test with live output:
 
 ```python
-subprocess.run(
-    [
-        sys.executable, "-u", str(PROJECT_DIR / "scripts/train.py"),
-        "--config", str(ROBUST_CONFIG),
-        "--init-checkpoint", str(BASELINE_BEST_CHECKPOINT),
-    ],
-    cwd=PROJECT_DIR,
-    check=True,
-)
+checkpoint_path = str(BASELINE_BEST_CHECKPOINT)
+
+!PYTHONUNBUFFERED=1 python -u scripts/train.py \
+  --config "$config_path" \
+  --init-checkpoint "$checkpoint_path" \
+  --smoke-test
 ```
 
-The experiment writes to a new run directory. The source model weights are
-loaded while optimizer, scheduler, history, and early stopping start fresh.
+Then start only the three-epoch pilot, again with live output:
+
+```python
+!PYTHONUNBUFFERED=1 python -u scripts/train.py \
+  --config "$config_path" \
+  --init-checkpoint "$checkpoint_path"
+```
+
+Before epoch 1, the initialization guard evaluates the untouched checkpoint
+through the exact V3 validation path. It aborts unless CER is at most `0.17`
+and WER at most `0.36`. This prevents another long run with a damaged validation
+pipeline. The source weights remain immutable while optimizer, scheduler,
+history, and early stopping start fresh.
+
+Only after the pilot passes the gates below, resume its own `last_model.pt` to
+12 total epochs. Do not initialize from the baseline a second time:
+
+```python
+pilot_last_checkpoint = "/content/drive/MyDrive/bangla-htr/experiments/<V3-RUN>/last_model.pt"
+
+!PYTHONUNBUFFERED=1 python -u scripts/train.py \
+  --config "$config_path" \
+  --set training.epochs=12 \
+  --resume "$pilot_last_checkpoint"
+```
 
 ## Promotion gates
 
 Baseline validation: CER `0.1453`, WER `0.3254`.
 
-Promote a candidate only when validation reaches approximately CER `<= 0.13`,
-WER `<= 0.29`, prediction/reference length remains near 1, and writer-level
-results improve broadly. Stop after four stagnant epochs. Do not evaluate the
-test split during this loop.
+Authorize the 12-epoch continuation only if the three-epoch pilot has clean
+validation CER `<= 0.15`, WER `<= 0.34`, prediction/reference length in
+`[0.97, 1.03]`, and no collapse in exact accuracy. Promotion to the application
+also requires improvement on a labelled noisy-line suite and broad writer-level
+results; a tiny clean-metric tradeoff alone is not evidence of robustness.
+Stop after three stagnant epochs. Do not evaluate the test split during this
+loop.
 
-If height-64 robustness fine-tuning passes, repeat as a separate experiment
-with `configs/robust_finetune_v2_height96.yaml`. Do not combine both changes in
-one comparison.
+Do not run height 96 until the height-64 V3 pilot and continuation pass. Keep
+height changes as a separate ablation.
