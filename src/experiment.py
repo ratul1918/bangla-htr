@@ -60,7 +60,7 @@ def build_loaders(
 ):
     exclusions = exclusions or {}
     image_config = ImageTransformConfig.from_dict(
-        config["image"], config.get("augmentation")
+        config["image"], config.get("augmentation"), config.get("preprocessing")
     )
     data_root = resolve_path(config["data"]["root"])
     train_dataset = BanglaHTRDataset(
@@ -118,16 +118,21 @@ def build_loaders(
     return train_loader, val_loader
 
 
-def build_test_loader(
+def build_evaluation_loader(
     config: dict[str, Any],
     vocabulary: GraphemeVocabulary,
     model: torch.nn.Module,
+    split: str,
     excluded_image_paths: set[str] | None = None,
     limit: int | None = None,
 ):
-    image_config = ImageTransformConfig.from_dict(config["image"], {"enabled": False})
+    if split not in {"train", "val", "test"}:
+        raise ValueError(f"Unsupported evaluation split: {split}")
+    image_config = ImageTransformConfig.from_dict(
+        config["image"], {"enabled": False}, config.get("preprocessing")
+    )
     dataset = BanglaHTRDataset(
-        resolve_path(config["data"]["test_csv"]),
+        resolve_path(config["data"][f"{split}_csv"]),
         vocabulary,
         HandwritingTransform(image_config, training=False),
         resolve_path(config["data"]["root"]),
@@ -150,4 +155,21 @@ def build_test_loader(
         pin_memory=bool(training.get("pin_memory", False)),
         persistent_workers=bool(training.get("persistent_workers", False)),
         prefetch_factor=training.get("prefetch_factor", 2),
+    )
+
+
+def build_test_loader(
+    config: dict[str, Any],
+    vocabulary: GraphemeVocabulary,
+    model: torch.nn.Module,
+    excluded_image_paths: set[str] | None = None,
+    limit: int | None = None,
+):
+    return build_evaluation_loader(
+        config,
+        vocabulary,
+        model,
+        "test",
+        excluded_image_paths=excluded_image_paths,
+        limit=limit,
     )

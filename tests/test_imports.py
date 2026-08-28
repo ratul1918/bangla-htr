@@ -27,7 +27,11 @@ MODULES_TO_TEST = [
     "src.train",
     "src.evaluate",
     "src.inference",
-    "src.error_analysis"
+    "src.error_analysis",
+    "src.image_processing",
+    "src.recognition",
+    "src.evaluation.diagnostics",
+    "src.decoding.language_model",
 ]
 
 def run_import_tests():

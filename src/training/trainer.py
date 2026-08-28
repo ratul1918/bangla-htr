@@ -43,6 +43,8 @@ class Trainer:
         training = config["training"]
         self.gradient_clip = float(training.get("gradient_clip", 5.0))
         self.accumulation_steps = int(training.get("gradient_accumulation_steps", 1))
+        self.freeze_encoder_epochs = int(training.get("freeze_encoder_epochs", 0))
+        self.encoder_frozen = False
         amp_enabled = bool(training.get("mixed_precision", True)) and device.type == "cuda"
         self.scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
         early = config.get("early_stopping", {})
@@ -53,6 +55,15 @@ class Trainer:
         self.start_epoch = 1
         self.best_val_cer = float("inf")
 
+    def _set_encoder_frozen(self, frozen: bool) -> None:
+        encoder = getattr(self.model, "visual_encoder", None)
+        if encoder is None:
+            self.encoder_frozen = False
+            return
+        for parameter in encoder.parameters():
+            parameter.requires_grad_(not frozen)
+        self.encoder_frozen = frozen
+
     def _move(self, batch: dict[str, Any]) -> dict[str, Any]:
         for key in ("images", "widths", "targets", "target_lengths", "required_timesteps"):
             batch[key] = batch[key].to(self.device)
@@ -60,6 +71,10 @@ class Trainer:
 
     def train_epoch(self, loader, max_batches: int | None = None) -> float:
         self.model.train()
+        if self.encoder_frozen:
+            # Frozen batch-normalization statistics are part of freezing the
+            # pretrained visual representation, not merely its gradients.
+            self.model.visual_encoder.eval()
         self.optimizer.zero_grad(set_to_none=True)
         total_loss = 0.0
         steps = 0
@@ -176,6 +191,7 @@ class Trainer:
         max_val_batches: int | None = None,
     ) -> list[dict[str, Any]]:
         for epoch in range(self.start_epoch, epochs + 1):
+            self._set_encoder_frozen(epoch <= self.freeze_encoder_epochs)
             started = time.perf_counter()
             train_loss = self.train_epoch(train_loader, max_train_batches)
             validation = self.validate(val_loader, max_val_batches)
@@ -204,6 +220,7 @@ class Trainer:
                 "val_word_deletions": validation["word_deletions"],
                 "learning_rate": max(learning_rates),
                 "encoder_learning_rate": min(learning_rates),
+                "encoder_frozen": self.encoder_frozen,
                 "epoch_seconds": time.perf_counter() - started,
             }
             self.history.append(row)

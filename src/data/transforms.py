@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import torch
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+
+from src.image_processing import PreprocessConfig, prepare_line_image
 
 
 @dataclass(frozen=True)
@@ -30,9 +33,24 @@ class ImageTransformConfig:
     blur_probability: float = 0.12
     noise_probability: float = 0.12
     noise_std: float = 0.015
+    shear_probability: float = 0.0
+    shear_degrees: float = 0.0
+    shadow_probability: float = 0.0
+    compression_probability: float = 0.0
+    jpeg_quality_min: int = 55
+    jpeg_quality_max: int = 90
+    stroke_probability: float = 0.0
+    crop_jitter_fraction: float = 0.0
+    neighboring_fragment_probability: float = 0.0
+    preprocessing: PreprocessConfig = PreprocessConfig()
 
     @classmethod
-    def from_dict(cls, image: dict[str, Any], augmentation: dict[str, Any] | None = None):
+    def from_dict(
+        cls,
+        image: dict[str, Any],
+        augmentation: dict[str, Any] | None = None,
+        preprocessing: dict[str, Any] | None = None,
+    ):
         augmentation = augmentation or {}
         values = {
             "height": image.get("height", 64),
@@ -51,6 +69,18 @@ class ImageTransformConfig:
             "blur_probability": augmentation.get("blur_probability", 0.12),
             "noise_probability": augmentation.get("noise_probability", 0.12),
             "noise_std": augmentation.get("noise_std", 0.015),
+            "shear_probability": augmentation.get("shear_probability", 0.0),
+            "shear_degrees": augmentation.get("shear_degrees", 0.0),
+            "shadow_probability": augmentation.get("shadow_probability", 0.0),
+            "compression_probability": augmentation.get("compression_probability", 0.0),
+            "jpeg_quality_min": augmentation.get("jpeg_quality_min", 55),
+            "jpeg_quality_max": augmentation.get("jpeg_quality_max", 90),
+            "stroke_probability": augmentation.get("stroke_probability", 0.0),
+            "crop_jitter_fraction": augmentation.get("crop_jitter_fraction", 0.0),
+            "neighboring_fragment_probability": augmentation.get(
+                "neighboring_fragment_probability", 0.0
+            ),
+            "preprocessing": PreprocessConfig.from_dict(preprocessing),
         }
         return cls(**values)
 
@@ -97,6 +127,60 @@ class HandwritingTransform:
             )
         if random.random() < cfg.blur_probability:
             image = image.filter(ImageFilter.GaussianBlur(random.uniform(0.1, 0.6)))
+        if cfg.shear_degrees and random.random() < cfg.shear_probability:
+            shear = np.tan(np.deg2rad(random.uniform(-cfg.shear_degrees, cfg.shear_degrees)))
+            image = image.transform(
+                image.size,
+                Image.Transform.AFFINE,
+                (1.0, shear, -shear * image.height / 2, 0.0, 1.0, 0.0),
+                resample=Image.Resampling.BILINEAR,
+                fillcolor=255,
+            )
+        if random.random() < cfg.shadow_probability:
+            array = np.asarray(image, dtype=np.float32)
+            horizontal = random.random() < 0.5
+            length = image.width if horizontal else image.height
+            start, end = random.uniform(0.68, 0.92), random.uniform(0.92, 1.0)
+            gradient = np.linspace(start, end, length, dtype=np.float32)
+            if random.random() < 0.5:
+                gradient = gradient[::-1]
+            shading = gradient[None, :] if horizontal else gradient[:, None]
+            image = Image.fromarray(np.clip(array * shading, 0, 255).astype(np.uint8))
+        if random.random() < cfg.stroke_probability:
+            image = image.filter(
+                ImageFilter.MinFilter(3) if random.random() < 0.5 else ImageFilter.MaxFilter(3)
+            )
+        if cfg.crop_jitter_fraction and random.random() < cfg.probability:
+            width, height = image.size
+            maximum_x = max(0, int(round(width * cfg.crop_jitter_fraction)))
+            maximum_y = max(0, int(round(height * cfg.crop_jitter_fraction)))
+            left = random.randint(0, maximum_x) if maximum_x else 0
+            right = random.randint(0, maximum_x) if maximum_x else 0
+            top = random.randint(0, maximum_y) if maximum_y else 0
+            bottom = random.randint(0, maximum_y) if maximum_y else 0
+            if left + right < width and top + bottom < height:
+                cropped = image.crop((left, top, width - right, height - bottom))
+                canvas = Image.new("L", image.size, color=255)
+                canvas.paste(cropped, ((width - cropped.width) // 2, (height - cropped.height) // 2))
+                image = canvas
+        if random.random() < cfg.neighboring_fragment_probability and image.height >= 12:
+            width, height = image.size
+            strip_height = max(2, height // 10)
+            source_top = max(0, height // 2 - strip_height // 2)
+            fragment = image.crop((0, source_top, width, source_top + strip_height))
+            canvas = image.copy()
+            edge = 0 if random.random() < 0.5 else height - strip_height
+            offset = random.randint(-max(1, width // 8), max(1, width // 8))
+            canvas.paste(fragment, (offset, edge))
+            image = canvas
+        if random.random() < cfg.compression_probability:
+            minimum = min(cfg.jpeg_quality_min, cfg.jpeg_quality_max)
+            maximum = max(cfg.jpeg_quality_min, cfg.jpeg_quality_max)
+            buffer = BytesIO()
+            image.save(buffer, format="JPEG", quality=random.randint(minimum, maximum))
+            buffer.seek(0)
+            with Image.open(buffer) as compressed:
+                image = compressed.convert("L")
         return image
 
     def __call__(self, image_input: str | Path | Image.Image) -> tuple[torch.Tensor, int]:
@@ -106,6 +190,8 @@ class HandwritingTransform:
             with Image.open(image_input) as opened:
                 image = ImageOps.exif_transpose(opened).convert("L")
         image = image.convert("L")
+        if self.config.preprocessing.enabled:
+            image, _ = prepare_line_image(image, self.config.preprocessing)
         if self.training and self.config.augmentation_enabled:
             image = self._augment(image)
         width, height = image.size

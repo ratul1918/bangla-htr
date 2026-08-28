@@ -46,7 +46,11 @@ REQUIRED_SRC_MODULES = [
     "src.train",
     "src.evaluate",
     "src.inference",
-    "src.error_analysis"
+    "src.error_analysis",
+    "src.image_processing",
+    "src.recognition",
+    "src.evaluation.diagnostics",
+    "src.decoding.language_model",
 ]
 
 # Required Directories

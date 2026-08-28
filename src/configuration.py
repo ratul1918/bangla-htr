@@ -94,6 +94,19 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ValueError("training.learning_rate must be numeric") from error
     if learning_rate <= 0:
         raise ValueError("training.learning_rate must be greater than 0")
+    try:
+        freeze_encoder_epochs = int(training.get("freeze_encoder_epochs", 0))
+    except (TypeError, ValueError) as error:
+        raise ValueError("training.freeze_encoder_epochs must be an integer") from error
+    if freeze_encoder_epochs < 0:
+        raise ValueError("training.freeze_encoder_epochs cannot be negative")
+    preprocessing = config.get("preprocessing", {})
+    try:
+        maximum_skew = float(preprocessing.get("max_skew_degrees", 3.0))
+    except (TypeError, ValueError) as error:
+        raise ValueError("preprocessing.max_skew_degrees must be numeric") from error
+    if maximum_skew < 0 or maximum_skew > 15:
+        raise ValueError("preprocessing.max_skew_degrees must be between 0 and 15")
     decoder_type = str(config["decoder"].get("type", "greedy"))
     if decoder_type not in {"greedy", "beam"}:
         raise ValueError(f"Unsupported decoder.type: {decoder_type}")

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 from pathlib import Path
@@ -18,7 +19,7 @@ from src.data.split_validator import validate_ctc_feasibility, validate_splits
 from src.experiment import build_loaders, build_vocabulary, create_run_directory
 from src.losses.ctc_loss import CTCLossWithChecks
 from src.models.factory import build_model, count_parameters
-from src.training.checkpoint import load_checkpoint
+from src.training.checkpoint import load_checkpoint, vocabulary_from_checkpoint
 from src.training.optimizer import build_optimizer
 from src.training.scheduler import build_scheduler
 from src.training.trainer import Trainer
@@ -32,7 +33,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
     parser.add_argument("--set", action="append", default=[])
-    parser.add_argument("--resume", type=Path)
+    checkpoint_mode = parser.add_mutually_exclusive_group()
+    checkpoint_mode.add_argument("--resume", type=Path)
+    checkpoint_mode.add_argument(
+        "--init-checkpoint",
+        type=Path,
+        help="Load compatible model weights but reset optimizer, scheduler, history, and early stopping",
+    )
     parser.add_argument("--smoke-test", action="store_true")
     parser.add_argument("--overfit-one-batch", action="store_true")
     args = parser.parse_args()
@@ -53,7 +60,32 @@ def main() -> None:
 
     device = select_device(config["training"].get("device", "auto"))
     vocabulary = build_vocabulary(config)
-    model = build_model(config["model"], len(vocabulary)).to(device)
+    model_config = copy.deepcopy(config["model"])
+    if args.resume or args.init_checkpoint:
+        model_config["pretrained"] = False
+    model = build_model(model_config, len(vocabulary)).to(device)
+    initialization = None
+    if args.init_checkpoint:
+        initial_path = args.init_checkpoint.expanduser().resolve()
+        initial = load_checkpoint(initial_path, model, map_location=device)
+        initial_vocabulary = vocabulary_from_checkpoint(initial)
+        if initial_vocabulary.tokens != vocabulary.tokens:
+            raise SystemExit(
+                "Initialization checkpoint vocabulary differs from the current training vocabulary"
+            )
+        initialization = {
+            "checkpoint": str(initial_path),
+            "source_epoch": int(initial["epoch"]),
+            "optimizer_reset": True,
+            "scheduler_reset": True,
+            "history_reset": True,
+            "early_stopping_reset": True,
+        }
+        print(
+            f"Initialized model weights from {initial_path} at epoch {initial['epoch']}; "
+            "optimizer, scheduler, history, and early stopping were reset.",
+            flush=True,
+        )
     ctc_report = validate_ctc_feasibility(
         {split: resolve_path(data[f"{split}_csv"]) for split in ("train", "val", "test")},
         resolve_path(data["root"]),
@@ -112,6 +144,7 @@ def main() -> None:
         },
         "split_validation": split_report,
         "ctc_feasibility": ctc_summary,
+        "initialization": initialization,
     }
     write_json(run_dir / "environment.json", metadata)
     write_json(run_dir / "ctc_feasibility.json", ctc_report)
@@ -150,7 +183,9 @@ def main() -> None:
         raise RuntimeError("Training produced no history")
     plot_training_curves(pd.DataFrame(history), run_dir / "training_curves")
     if args.smoke_test:
-        reloaded = build_model(config["model"], len(vocabulary)).to(device)
+        reload_config = copy.deepcopy(config["model"])
+        reload_config["pretrained"] = False
+        reloaded = build_model(reload_config, len(vocabulary)).to(device)
         load_checkpoint(run_dir / "last_model.pt", reloaded, map_location=device)
         print("SMOKE TEST PASS: data, forward, CTC, backward, decode, save, and reload completed")
     print(f"Run directory: {run_dir}")

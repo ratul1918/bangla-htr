@@ -8,6 +8,7 @@ from collections import defaultdict
 import torch
 
 from src.data.vocabulary import GraphemeVocabulary
+from src.decoding.language_model import TokenNGramLanguageModel
 
 NEG_INF = float("-inf")
 
@@ -20,7 +21,14 @@ def _log_add(*values: float) -> float:
     return maximum + math.log(sum(math.exp(value - maximum) for value in finite))
 
 
-def _decode_one(log_probs: torch.Tensor, blank_id: int, beam_width: int) -> list[int]:
+def _decode_one(
+    log_probs: torch.Tensor,
+    blank_id: int,
+    beam_width: int,
+    language_model: TokenNGramLanguageModel | None = None,
+    lm_weight: float = 0.0,
+    word_bonus: float = 0.0,
+) -> list[int]:
     beams: dict[tuple[int, ...], tuple[float, float]] = {(): (0.0, NEG_INF)}
     for frame in log_probs:
         next_beams: dict[tuple[int, ...], list[float]] = defaultdict(
@@ -37,12 +45,17 @@ def _decode_one(log_probs: torch.Tensor, blank_id: int, beam_width: int) -> list
                     continue
                 end = prefix[-1] if prefix else None
                 extended = prefix + (token,)
+                fusion = (
+                    language_model.extension_score(prefix, token, lm_weight, word_bonus)
+                    if language_model is not None
+                    else 0.0
+                )
                 if token == end:
                     next_beams[prefix][1] = _log_add(
                         next_beams[prefix][1], prob_nonblank + probability
                     )
                     next_beams[extended][1] = _log_add(
-                        next_beams[extended][1], prob_blank + probability
+                        next_beams[extended][1], prob_blank + probability + fusion
                     )
                 else:
                     next_beams[extended][1] = _log_add(
@@ -50,6 +63,7 @@ def _decode_one(log_probs: torch.Tensor, blank_id: int, beam_width: int) -> list
                         prob_blank + probability,
                         prob_nonblank + probability,
                     )
+                    next_beams[extended][1] += fusion
         ranked = sorted(
             next_beams.items(),
             key=lambda item: _log_add(item[1][0], item[1][1]),
@@ -66,13 +80,23 @@ def beam_search_decode(
     vocabulary: GraphemeVocabulary,
     input_lengths: torch.Tensor,
     beam_width: int = 10,
+    language_model: TokenNGramLanguageModel | None = None,
+    lm_weight: float = 0.0,
+    word_bonus: float = 0.0,
 ) -> list[str]:
     if beam_width < 1:
         raise ValueError("beam_width must be positive")
     log_probs = logits.log_softmax(dim=-1).detach().cpu()
     return [
         vocabulary.decode(
-            _decode_one(log_probs[index, : int(length)], vocabulary.blank_id, beam_width)
+            _decode_one(
+                log_probs[index, : int(length)],
+                vocabulary.blank_id,
+                beam_width,
+                language_model,
+                lm_weight,
+                word_bonus,
+            )
         )
         for index, length in enumerate(input_lengths.cpu().tolist())
     ]

@@ -1,0 +1,5 @@
+extends: robust_finetune_v2.yaml
+experiment:
+  name: robust_finetune_v2_height96
+image:
+  height: 96

@@ -1,7 +1,9 @@
 import pytest
+import torch
 
 from src.models.factory import build_model
 from src.training.optimizer import build_optimizer
+from src.training.trainer import Trainer
 
 
 def test_differential_encoder_learning_rate():
@@ -34,3 +36,15 @@ def test_differential_encoder_learning_rate():
     assert [group["lr"] for group in optimizer.param_groups] == pytest.approx(
         [1e-4, 3e-4]
     )
+
+
+def test_encoder_can_be_frozen_and_unfrozen_for_reset_state_finetuning():
+    trainer = Trainer.__new__(Trainer)
+    trainer.model = torch.nn.Module()
+    trainer.model.visual_encoder = torch.nn.Linear(3, 3)
+    trainer._set_encoder_frozen(True)
+    assert trainer.encoder_frozen is True
+    assert all(not parameter.requires_grad for parameter in trainer.model.visual_encoder.parameters())
+    trainer._set_encoder_frozen(False)
+    assert trainer.encoder_frozen is False
+    assert all(parameter.requires_grad for parameter in trainer.model.visual_encoder.parameters())

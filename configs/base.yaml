@@ -22,6 +22,16 @@ image:
   std: 0.5
   pad_value: 1.0
 
+preprocessing:
+  enabled: false
+  trim_margins: true
+  select_dominant_band: true
+  normalize_contrast: true
+  deskew: true
+  max_skew_degrees: 3.0
+  skew_step_degrees: 0.5
+  margin_fraction: 0.06
+
 augmentation:
   enabled: true
   probability: 0.5
@@ -33,6 +43,15 @@ augmentation:
   blur_probability: 0.12
   noise_probability: 0.12
   noise_std: 0.015
+  shear_probability: 0.0
+  shear_degrees: 0.0
+  shadow_probability: 0.0
+  compression_probability: 0.0
+  jpeg_quality_min: 55
+  jpeg_quality_max: 90
+  stroke_probability: 0.0
+  crop_jitter_fraction: 0.0
+  neighboring_fragment_probability: 0.0
 
 model:
   type: resnet_transformer_ctc
@@ -63,6 +82,7 @@ training:
   pin_memory: false
   persistent_workers: false
   prefetch_factor: 2
+  freeze_encoder_epochs: 0
   overfit_epochs: 30
 
 early_stopping:

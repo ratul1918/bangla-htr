@@ -41,3 +41,20 @@ def test_verified_colab_config_uses_safe_defaults():
     assert config["training"]["encoder_learning_rate"] < config["training"][
         "learning_rate"
     ]
+
+
+def test_robust_finetune_configs_are_valid_and_reset_learning_rates():
+    config = load_config("configs/robust_finetune_v2.yaml")
+    height96 = load_config("configs/robust_finetune_v2_height96.yaml")
+    assert config["preprocessing"]["enabled"] is True
+    assert config["training"]["freeze_encoder_epochs"] == 1
+    assert config["training"]["learning_rate"] == 0.0001
+    assert config["training"]["encoder_learning_rate"] == 0.00002
+    assert height96["image"]["height"] == 96
+
+
+def test_negative_encoder_freeze_is_rejected(valid_config):
+    config = copy.deepcopy(valid_config)
+    config["training"]["freeze_encoder_epochs"] = -1
+    with pytest.raises(ValueError, match="freeze_encoder_epochs"):
+        validate_config(config)
