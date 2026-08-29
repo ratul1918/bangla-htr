@@ -8,7 +8,7 @@ documented in [`ROBUST_PIPELINE.md`](ROBUST_PIPELINE.md).
  
 - CNN → BiLSTM → CTC
 - ResNet-18 → BiLSTM → CTC
-- ResNet-18 → Transformer Encoder → CTC
+- ResNet-18 → Transformer Encoder → CTC 
 
 The code is ready for controlled experiments; it does **not** claim unmeasured accuracy. Full baseline and ablation training has not been run with this refactored framework.
 
