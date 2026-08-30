@@ -95,6 +95,16 @@ def validate_config(config: dict[str, Any]) -> None:
     if learning_rate <= 0:
         raise ValueError("training.learning_rate must be greater than 0")
     try:
+        num_workers = int(training.get("num_workers", 0))
+    except (TypeError, ValueError) as error:
+        raise ValueError("training.num_workers must be an integer") from error
+    if num_workers < 0:
+        raise ValueError("training.num_workers cannot be negative")
+    if training.get("device", "auto") not in {"auto", "cuda", "cpu", "mps"}:
+        raise ValueError("training.device must be auto, cuda, cpu, or mps")
+    if not isinstance(training.get("mixed_precision", True), bool):
+        raise ValueError("training.mixed_precision must be true or false")
+    try:
         freeze_encoder_epochs = int(training.get("freeze_encoder_epochs", 0))
     except (TypeError, ValueError) as error:
         raise ValueError("training.freeze_encoder_epochs must be an integer") from error
@@ -109,6 +119,23 @@ def validate_config(config: dict[str, Any]) -> None:
                 raise ValueError(f"initialization_guard.{key} must be numeric") from error
             if threshold < 0:
                 raise ValueError(f"initialization_guard.{key} cannot be negative")
+    early_stopping = config.get("early_stopping", {})
+    if "enabled" in early_stopping and not isinstance(
+        early_stopping["enabled"], bool
+    ):
+        raise ValueError("early_stopping.enabled must be true or false")
+    try:
+        early_stopping_patience = int(early_stopping.get("patience", 10))
+        early_stopping_delta = float(early_stopping.get("min_delta", 0.0))
+    except (TypeError, ValueError) as error:
+        raise ValueError("early_stopping patience/min_delta values are invalid") from error
+    if early_stopping_patience < 1:
+        raise ValueError("early_stopping.patience must be at least 1")
+    if early_stopping_delta < 0:
+        raise ValueError("early_stopping.min_delta cannot be negative")
+    tokenization = config["data"].get("tokenization", "grapheme")
+    if tokenization not in {"grapheme", "codepoint"}:
+        raise ValueError("data.tokenization must be grapheme or codepoint")
     preprocessing = config.get("preprocessing", {})
     try:
         maximum_skew = float(preprocessing.get("max_skew_degrees", 3.0))
