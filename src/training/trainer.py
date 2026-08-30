@@ -12,9 +12,14 @@ from tqdm.auto import tqdm
 from src.data.vocabulary import GraphemeVocabulary
 from src.decoding.greedy_decoder import greedy_decode
 from src.metrics.text_metrics import corpus_metrics
-from src.training.checkpoint import checkpoint_state, load_checkpoint, save_checkpoint
+from src.training.checkpoint import (
+    checkpoint_state,
+    load_checkpoint,
+    save_checkpoint,
+    vocabulary_from_checkpoint,
+)
 from src.training.early_stopping import EarlyStopping
-from src.utils.logging import append_csv, write_json
+from src.utils.logging import write_csv, write_json
 
 
 class Trainer:
@@ -48,11 +53,14 @@ class Trainer:
         amp_enabled = bool(training.get("mixed_precision", True)) and device.type == "cuda"
         self.scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
         early = config.get("early_stopping", {})
+        self.early_stopping_enabled = bool(early.get("enabled", True))
         self.early_stopping = EarlyStopping(
             patience=int(early.get("patience", 10)), mode="min", min_delta=float(early.get("min_delta", 0.0))
         )
         self.history: list[dict[str, Any]] = []
         self.start_epoch = 1
+        self.current_epoch = 0
+        self.target_epochs = int(training.get("epochs", 1))
         self.best_val_cer = float("inf")
 
     def _set_encoder_frozen(self, frozen: bool) -> None:
@@ -79,7 +87,13 @@ class Trainer:
         self.optimizer.zero_grad(set_to_none=True)
         total_loss = 0.0
         steps = 0
-        for batch_index, batch in enumerate(tqdm(loader, desc="train", leave=False)):
+        progress = tqdm(
+            loader,
+            desc=f"Epoch {self.current_epoch}/{self.target_epochs} train",
+            dynamic_ncols=True,
+            leave=True,
+        )
+        for batch_index, batch in enumerate(progress):
             if max_batches is not None and batch_index >= max_batches:
                 break
             batch = self._move(batch)
@@ -109,6 +123,7 @@ class Trainer:
                     self.scheduler.step()
             total_loss += float(loss.detach())
             steps += 1
+            progress.set_postfix(loss=f"{total_loss / steps:.4f}")
         if steps and steps % self.accumulation_steps:
             self.scaler.unscale_(self.optimizer)
             torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.gradient_clip)
@@ -128,7 +143,13 @@ class Trainer:
         batches = 0
         blank_frames = 0
         valid_frames = 0
-        for batch_index, batch in enumerate(tqdm(loader, desc="validate", leave=False)):
+        progress = tqdm(
+            loader,
+            desc=f"Epoch {self.current_epoch}/{self.target_epochs} validate",
+            dynamic_ncols=True,
+            leave=True,
+        )
+        for batch_index, batch in enumerate(progress):
             if max_batches is not None and batch_index >= max_batches:
                 break
             batch = self._move(batch)
@@ -149,6 +170,7 @@ class Trainer:
                 valid_frames += int(length)
             total_loss += float(loss)
             batches += 1
+            progress.set_postfix(loss=f"{total_loss / batches:.4f}")
         return {
             "loss": total_loss / max(1, batches),
             "blank_rate": blank_frames / max(1, valid_frames),
@@ -178,6 +200,11 @@ class Trainer:
             self.scaler,
             self.device,
         )
+        checkpoint_vocabulary = vocabulary_from_checkpoint(checkpoint)
+        if checkpoint_vocabulary.tokens != self.vocabulary.tokens:
+            raise ValueError(
+                "Resume checkpoint vocabulary differs from the current training vocabulary"
+            )
         self.start_epoch = int(checkpoint["epoch"]) + 1
         self.best_val_cer = float(checkpoint.get("best_val_cer", float("inf")))
         self.history = checkpoint.get("history", [])
@@ -191,7 +218,9 @@ class Trainer:
         max_train_batches: int | None = None,
         max_val_batches: int | None = None,
     ) -> list[dict[str, Any]]:
+        self.target_epochs = epochs
         for epoch in range(self.start_epoch, epochs + 1):
+            self.current_epoch = epoch
             self._set_encoder_frozen(epoch <= self.freeze_encoder_epochs)
             started = time.perf_counter()
             train_loss = self.train_epoch(train_loader, max_train_batches)
@@ -226,6 +255,7 @@ class Trainer:
             }
             self.history.append(row)
             improved, should_stop = self.early_stopping.update(float(validation["cer"]))
+            should_stop = should_stop and self.early_stopping_enabled
             if improved:
                 self.best_val_cer = float(validation["cer"])
             state = self._state(epoch)
@@ -235,7 +265,7 @@ class Trainer:
             # Publish metrics only after a resumable checkpoint exists. This
             # prevents a failed checkpoint write from recording an epoch that
             # cannot actually be resumed.
-            append_csv(self.run_dir / "metrics.csv", row)
+            write_csv(self.run_dir / "metrics.csv", self.history)
             write_json(self.run_dir / "metrics.json", self.history)
             print(
                 f"Epoch {epoch}/{epochs} | "
@@ -243,7 +273,7 @@ class Trainer:
                 f"CER={validation['cer']:.4f} | WER={validation['wer']:.4f} | "
                 f"blank={validation['blank_rate']:.3f} | "
                 f"length_ratio={validation['prediction_reference_ratio']:.3f} | "
-                f"best_CER={self.best_val_cer:.4f}",
+                f"best_CER={self.best_val_cer:.4f} | seconds={row['epoch_seconds']:.1f}",
                 flush=True,
             )
             if should_stop:
