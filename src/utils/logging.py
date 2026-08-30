@@ -24,3 +24,17 @@ def append_csv(path: str | Path, row: dict[str, Any]) -> None:
         if not exists:
             writer.writeheader()
         writer.writerow(row)
+
+
+def write_csv(path: str | Path, rows: list[dict[str, Any]]) -> None:
+    """Replace a CSV from complete in-memory history without duplicate rows."""
+    if not rows:
+        raise ValueError("Cannot write CSV history without rows")
+    output = Path(path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_suffix(output.suffix + ".tmp")
+    with temporary.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    temporary.replace(output)

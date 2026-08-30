@@ -14,24 +14,23 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 MODULES_TO_TEST = [
-    "src.config",
-    "src.device",
-    "src.prepare_dataset",
-    "src.preprocessing",
-    "src.vocabulary",
-    "src.dataset",
-    "src.model",
-    "src.losses",
-    "src.decoder",
-    "src.metrics",
-    "src.train",
-    "src.evaluate",
-    "src.inference",
-    "src.error_analysis",
+    "src.configuration",
+    "src.data.collate",
+    "src.data.dataset",
+    "src.data.ground_truth",
+    "src.data.split_validator",
+    "src.data.transforms",
+    "src.data.vocabulary",
+    "src.decoding.beam_decoder",
+    "src.decoding.greedy_decoder",
+    "src.evaluation.evaluate",
     "src.image_processing",
+    "src.losses.ctc_loss",
+    "src.metrics.text_metrics",
+    "src.models.factory",
     "src.recognition",
-    "src.evaluation.diagnostics",
-    "src.decoding.language_model",
+    "src.training.checkpoint",
+    "src.training.trainer",
 ]
 
 def run_import_tests():
@@ -63,12 +62,12 @@ def test_all_declared_modules_import():
     run_import_tests()
 
 
-def test_compatibility_config_can_be_imported_first():
+def test_training_cli_can_be_imported_first():
     result = subprocess.run(
         [
             sys.executable,
             "-c",
-            "from configs.config import IMAGE_HEIGHT; assert IMAGE_HEIGHT == 64",
+            "from scripts.train import select_run_directory; assert callable(select_run_directory)",
         ],
         cwd=PROJECT_ROOT,
         capture_output=True,

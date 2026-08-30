@@ -3,29 +3,27 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.ruff_cache/
 .coverage
 .ipynb_checkpoints/
 .DS_Store
+.vscode/
 
 # Raw/processed datasets and learned weights are intentionally external.
+data/raw/
 data/interim/
 data/processed/
 data/metadata/*.csv
 data/metadata/*.json
 data/metadata/*.txt
 data/metadata/backups/
-checkpoints/*
-!checkpoints/.gitkeep
+checkpoints/
 
 # Run artifacts are reproducible from configs and must not be versioned.
-experiments/*
-!experiments/.gitkeep
-logs/*
-!logs/.gitkeep
-results/*
-!results/.gitkeep
-plots/*
-!plots/.gitkeep
+experiments/
+logs/
+results/
+plots/
 outputs/
 
 # Local inference inputs and generated predictions.

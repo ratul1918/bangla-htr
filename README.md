@@ -1,221 +1,151 @@
-# Bangla Handwritten Text Recognition Research Framework
+# Bangla Handwritten Text Recognition
 
-This repository provides a reproducible, writer-independent framework for offline Bangla handwritten text recognition (HTR). It supports variable-length words and lines with three directly comparable CTC systems:
+A local-GPU training and inference pipeline for the BN-HTRd dataset. The implementation follows the attached project guide's two-stage design:
 
-Quality-aware line/page inference, validation-only failure analysis, the
-clean-line regression suite, and reset-state robustness fine-tuning are
-documented in [`ROBUST_PIPELINE.md`](ROBUST_PIPELINE.md).
- 
-- CNN → BiLSTM → CTC
-- ResNet-18 → BiLSTM → CTC
-- ResNet-18 → Transformer Encoder → CTC 
-
-The code is ready for controlled experiments; it does **not** claim unmeasured accuracy. Full baseline and ablation training has not been run with this refactored framework.
-
-## Dataset and split protocol
-
-The checked-in code expects CSV files with at least `image_path` and `text`; `writer_id` is required for writer-independent verification and writer-level analysis. Correctly parsed local metadata contains 14,100 complete line samples from 149 usable writers:
-
-| Split | Samples | Writers |
-|---|---:|---:|
-| Train | 11,082 | 119 |
-| Validation | 1,626 | 15 |
-| Test | 1,392 | 15 |
-
-The actual local data differs from the 21,234-word/260-writer description in the original brief. No sample was redistributed. The current split has zero writer and image-path overlap. The metadata rebuild excludes 284 incomplete or contradictory annotations; writer 84 is unusable because its workbook contains another writer's IDs. With codepoint tokenization, whole-dataset CTC diagnostics identify 132 additional rows (119 train, 3 validation, 10 test) whose label cannot align to the resized image. These rows are excluded consistently through a per-run `ctc_exclusions.csv` manifest—not deleted, silently skipped, or made feasible by label-dependent stretching. Run the complete byte-hash, image-integrity, and CTC validation before training:
-
-```bash
-python scripts/verify_dataset.py --config configs/colab_verified.yaml
+```text
+page image -> classical line segmentation -> line images
+line image -> CNN -> 2-layer BiLSTM -> CTC -> Bangla text
 ```
 
-The BN-HTRd XLSX files can contain rich-text shared strings. Always regenerate
-metadata with `scripts/rebuild_metadata.py`; training now refuses labels that
-still contain filename-like word IDs. The guarded Colab sequence is documented
-in [`COLAB_VERIFIED.md`](COLAB_VERIFIED.md).
+The repository reconstructs line labels from BN-HTRd word-level XLSX ground truth, creates writer-independent train/validation/test splits, trains resumable CRNN checkpoints, selects the best checkpoint by validation CER, reports CER/WER, recognizes individual lines or full pages, and exposes an optional Gradio app.
 
-Training refuses serious writer or path leakage unless the configuration explicitly opts out. CTC-infeasible rows follow the declared `data.ctc_infeasible_policy`; the default research protocol is `exclude_with_manifest`, shared across baselines. Do not tune architecture, decoding, or augmentation using the test set. Use training for weight updates, validation for early stopping and model selection, and test exactly after the configuration is frozen.
+## Local NVIDIA GPU quick start
 
-## Research design
-
-Text is normalized with Unicode NFC and tokenized into extended grapheme clusters using Unicode `\X` semantics. This keeps Bangla vowel signs, diacritics, and conjunct behavior together more faithfully than codepoint tokenization. The vocabulary is built only from training labels, saved with each run, and embedded in every checkpoint.
-
-Images are converted to grayscale, resized to a fixed height while preserving aspect ratio, normalized, and padded only to the widest image in a batch. Augmentation is conservative and training-only. The ResNet encoder retains horizontal resolution (stride 8 instead of the usual 32), and CTC feasibility accounts for adjacent repeated tokens. Infeasible samples raise a diagnostic error; labels are never silently truncated and images are never stretched merely to hide an alignment failure.
-
-Checkpoints are selected by lowest validation CER and contain model, optimizer, scheduler, scaler, complete configuration, exact vocabulary, history, and early-stopping state. All metrics are corpus-aggregated using the correct denominators.
-
-## Installation
-
-Python 3.10–3.14 is supported. Create an isolated environment and install the appropriate PyTorch build for the machine, then install the project dependencies:
+Requirements: Linux or Windows with an NVIDIA GPU and driver, Python 3.10-3.14, Git, and enough disk space for BN-HTRd plus checkpoints.
 
 ```bash
+git clone https://github.com/ratul1918/bangla-htr.git
+cd bangla-htr
+
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate  # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
 ```
 
-CUDA is selected first, then Apple MPS, then CPU. Mixed precision is enabled only for CUDA. DataLoader defaults are safe for macOS and can be raised in YAML on Linux.
+Install the CUDA-enabled `torch` and `torchvision` wheels appropriate for the machine from the official PyTorch installer, then install this project:
 
-## Repository layout
+```bash
+python -m pip install -e .
+python scripts/check_gpu.py
+```
+
+`LOCAL GPU CHECK PASS` confirms that PyTorch can allocate CUDA memory and execute a kernel. A CPU-only PyTorch installation is rejected by the default local training configuration.
+
+## Dataset preparation
+
+The original download is an outer ZIP containing `BN-HTR_Dataset.zip`, `Sample_Small.zip`, and `Automatic_Annotation.zip`. The extractor deliberately selects only the full dataset archive:
+
+```bash
+python scripts/extract_dataset.py --archive "/path/to/BN-HTRd download.zip"
+python scripts/rebuild_metadata.py
+python scripts/verify_dataset.py
+```
+
+Afterward, the expected local layout is:
 
 ```text
-configs/                 baseline, proposed-model, and ablation YAML files
-data/metadata/           local CSV splits and generated vocabulary (not committed)
-src/data/                grapheme vocabulary, transforms, dataset, collate, validation
-src/models/              CNN/ResNet encoders, BiLSTM/Transformer heads, model factory
-src/losses/              checked CTC objective
-src/decoding/            greedy and prefix-beam CTC decoders
-src/metrics/             corpus CER/WER/exact metrics and length analysis
-src/training/            optimizer, scheduler, checkpointing, early stopping, trainer
-src/evaluation/          writer, error, complexity, and statistical analysis
-src/visualization/       publication-oriented PNG/PDF figures
-scripts/                 verification, training, evaluation, inference, orchestration
-notebooks/               thin research demonstrations importing from src
-experiments/             unique training runs (not committed)
-results/                 measured evaluation tables (not committed)
-plots/                   generated PNG/PDF figures (not committed)
-tests/                   unit and pipeline tests
+data/
+├── raw/
+│   └── BN-HTR_Dataset/
+│       ├── Segmentation_Images/
+│       │   ├── Lines/
+│       │   └── Words/
+│       └── Recognition_Ground_Truth_Texts/
+└── metadata/
+    ├── train.csv
+    ├── val.csv
+    ├── test.csv
+    └── metadata_exclusions.csv
 ```
 
-Raw images, split CSVs, checkpoints, and generated results are intentionally excluded from Git because the dataset is large and checkpoints exceed GitHub's normal file limit. Configure paths in `configs/base.yaml`; no source file contains a machine-specific absolute path.
+Raw data and generated metadata are intentionally ignored by Git. `rebuild_metadata.py` groups ordered word crops by line prefix, reads the corresponding XLSX word labels, joins them into line transcriptions, and preserves writer-wise separation. `verify_dataset.py` blocks training on writer/path leakage, broken images, unsafe labels, vocabulary problems, or undocumented CTC-infeasible samples.
 
-## Vocabulary and verification
+## Train locally
+
+First run the end-to-end smoke test:
 
 ```bash
-python scripts/build_vocab.py --config configs/transformer_ctc.yaml
-python scripts/verify_dataset.py --config configs/transformer_ctc.yaml
-python -m pytest
+python -u scripts/train.py --smoke-test --run-dir experiments/smoke_local_gpu
 ```
 
-For a quicker validation that skips byte hashing but still checks split integrity:
+Choose the epoch target when training starts; it is not hard-coded into the codebase:
 
 ```bash
-python scripts/verify_dataset.py --config configs/transformer_ctc.yaml --skip-hashes
+python -u scripts/train.py \
+  --epochs 100 \
+  --run-dir experiments/crnn_seed42
 ```
 
-## Smoke test and one-batch debugging
-
-Run the smoke test before any long experiment. It loads real samples, performs forward and backward passes, computes finite CTC loss, decodes predictions, saves a checkpoint, and reloads it:
+Tune memory and input loading for the machine without editing YAML:
 
 ```bash
-python scripts/train.py --config configs/transformer_ctc.yaml --smoke-test
+python -u scripts/train.py \
+  --epochs 60 \
+  --batch-size 2 \
+  --num-workers 8 \
+  --run-dir experiments/crnn_seed42
 ```
 
-If a new model or tokenizer cannot reduce one deterministic batch, debug it before full training:
+The default effective batch is `batch_size 1 x gradient_accumulation_steps 8`, mixed precision is enabled on CUDA, and every epoch displays batch progress followed by train loss, validation loss, CER, WER, exact accuracy, learning rate, and elapsed time.
+
+Resume after interruption by setting the new total target epoch:
 
 ```bash
-python scripts/train.py --config configs/transformer_ctc.yaml --overfit-one-batch
+python -u scripts/train.py \
+  --epochs 100 \
+  --resume experiments/crnn_seed42/last_model.pt
 ```
 
-## Training
+Resume restores model, optimizer, scheduler, AMP scaler, full history, vocabulary, best validation CER, and early-stopping state. `best_model.pt` is selected only by validation CER; the held-out test split is not evaluated during training.
 
-Run the experiments in the same split order:
+## Evaluate and use the model
 
-```bash
-python scripts/train.py --config configs/baseline_crnn.yaml
-python scripts/train.py --config configs/baseline_bilstm.yaml
-python scripts/train.py --config configs/transformer_ctc.yaml
-```
-
-Resume from a complete last checkpoint:
-
-```bash
-python scripts/train.py \
-  --config configs/transformer_ctc.yaml \
-  --resume experiments/RUN_NAME/last_model.pt
-```
-
-Override YAML values without editing the source config:
-
-```bash
-python scripts/train.py \
-  --config configs/transformer_ctc.yaml \
-  --set experiment.seed=123 \
-  --set training.batch_size=2
-```
-
-Seeds 42, 123, and 2026 are recommended for final comparisons. `scripts/run_baselines.py` and `scripts/run_ablations.py` can orchestrate complete or smoke runs.
-
-## Evaluation
-
-After model and decoder choices are frozen on validation data:
+Evaluate exactly once after model and decoder choices are frozen:
 
 ```bash
 python scripts/evaluate.py \
-  --checkpoint experiments/RUN_NAME/best_model.pt \
-  --decoder greedy
+  --checkpoint experiments/crnn_seed42/best_model.pt \
+  --output-dir results/crnn_seed42
 ```
 
-Validate all export paths on four samples without treating the output as a research result:
+Recognize one line, a folder, or a single-column page:
 
 ```bash
-python scripts/evaluate.py \
-  --checkpoint experiments/SMOKE_RUN/best_model.pt \
-  --output-dir experiments/SMOKE_RUN/evaluation_smoke \
-  --smoke-test
+python scripts/infer.py --checkpoint experiments/crnn_seed42/best_model.pt --image line.png
+python scripts/infer.py --checkpoint experiments/crnn_seed42/best_model.pt --folder line_images/
+python scripts/infer.py --checkpoint experiments/crnn_seed42/best_model.pt --page page.png
 ```
 
-Beam width must be chosen on validation data, never on test:
+Run segmentation separately when line crops need inspection or correction:
 
 ```bash
-python scripts/evaluate.py \
-  --checkpoint experiments/RUN_NAME/best_model.pt \
-  --decoder beam \
-  --beam-width 10
+python scripts/segment_lines.py --page page.png --output-dir results/page_lines
 ```
 
-Evaluation exports measured `final_metrics.json`, `test_predictions.csv`, `length_analysis.csv`, `writer_results.csv`, `writer_summary.json`, `error_analysis.csv`, `grapheme_confusions.csv`, `model_complexity.csv`, and `model_comparison.csv`. Length groups default to 1–3, 4–7, and 8+ graphemes. Writer metrics include macro mean, median, standard deviation, best writer, and worst writer. Plots are written as 300-DPI PNG and vector PDF where applicable.
-
-CER and WER use corpus totals:
-
-```text
-CER = total grapheme substitutions + deletions + insertions
-      ----------------------------------------------------
-                    total reference graphemes
-
-WER = total word substitutions + deletions + insertions
-      ------------------------------------------------
-                    total reference words
-```
-
-Exact/sequence accuracy is the fraction of complete normalized strings that match.
-
-## Inference
+Launch the optional application:
 
 ```bash
-python scripts/infer.py \
-  --checkpoint experiments/RUN_NAME/best_model.pt \
-  --image sample.png
+python -m pip install -r requirements-app.txt
+python scripts/launch_app.py --checkpoint experiments/crnn_seed42/best_model.pt
 ```
 
-Batch a folder and save `results/custom_predictions.csv`:
+## Important training rules
+
+- Keep train, validation, and test writers disjoint.
+- Build the vocabulary from training labels only.
+- Use validation CER for checkpoint selection and early stopping.
+- Do not infer that a model is ready from epoch count alone. Continue only while validation CER/WER improve, and retain the best checkpoint.
+- Never tune architecture, augmentation, or decoding on the test split.
+- Inspect the detected-line preview for full-page inference; the classical segmenter is intended for single-column pages and can fail on touching or curved lines.
+
+See [LOCAL_GPU_TRAINING.md](LOCAL_GPU_TRAINING.md) for the operational checklist and [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) for the PDF-to-code mapping.
+
+## Development checks
 
 ```bash
-python scripts/infer.py \
-  --checkpoint experiments/RUN_NAME/best_model.pt \
-  --folder custom_test_images/
+python -m pip install -r requirements-dev.txt
+ruff check .
+pytest
 ```
 
-The displayed confidence is explicitly a mean maximum frame probability heuristic, not a calibrated CTC sequence probability.
-
-## Ablations and statistical comparison
-
-Configurations cover no augmentation, CNN versus ResNet, 2/4/6 Transformer layers, `d_model` 128/256/512, and grapheme versus codepoint tokenization. Evaluate each measured checkpoint, then aggregate seed-level JSON files:
-
-```bash
-python scripts/aggregate_results.py results/seed42.json results/seed123.json results/seed2026.json
-```
-
-Utilities in `src/evaluation/statistics.py` compute absolute improvements, relative error reductions, multi-seed means/standard deviations, and paired bootstrap CER confidence intervals. A confidence interval is produced only from actual paired predictions; the code never manufactures statistical significance.
-
-## Notebooks
-
-- `notebooks/dataset_analysis.ipynb`: split sizes, writers, grapheme/length distributions, image dimensions, and samples.
-- `notebooks/model_training.ipynb`: device, config, model size, a forward pass, CTC shapes, and measured history.
-- `notebooks/error_analysis.ipynb`: CER distribution, length/writer performance, edit types, and grapheme confusions.
-
-The notebooks import modules from `src`; they do not duplicate training code.
-
-## Current research status
-
-The refactored framework has no fabricated paper results. Legacy checkpoints and outputs were created by the previous code and are not compatible evidence for the new grapheme vocabulary/model definitions. Re-run baselines under the new configs before making comparative claims. The discovered CTC exclusion population and train-only vocabulary OOV counts must be disclosed in any paper. See `CODEBASE_AUDIT.md` for the full audit and remaining risks.
+The codebase does not commit datasets, checkpoints, generated metrics, plots, or machine-specific paths.

@@ -224,7 +224,9 @@ def rebuild_metadata(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data-root", required=True, type=Path)
+    parser.add_argument(
+        "--data-root", type=Path, default=PROJECT_ROOT / "data" / "raw"
+    )
     parser.add_argument(
         "--metadata-dir", type=Path, default=PROJECT_ROOT / "data" / "metadata"
     )

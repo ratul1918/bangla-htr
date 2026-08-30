@@ -24,11 +24,22 @@ from src.models.factory import build_model
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", default="configs/transformer_ctc.yaml")
+    parser.add_argument("--config", default="configs/local_gpu_crnn.yaml")
+    parser.add_argument("--data-root", type=Path)
+    parser.add_argument("--metadata-dir", type=Path)
     parser.add_argument("--skip-hashes", action="store_true")
     parser.add_argument("--skip-image-validation", action="store_true")
     args = parser.parse_args()
-    config = load_config(args.config)
+    overrides = []
+    if args.data_root is not None:
+        overrides.append(f"data.root={json.dumps(str(args.data_root.expanduser().resolve()))}")
+    if args.metadata_dir is not None:
+        metadata_dir = args.metadata_dir.expanduser().resolve()
+        for split in ("train", "val", "test"):
+            overrides.append(
+                f"data.{split}_csv={json.dumps(str(metadata_dir / f'{split}.csv'))}"
+            )
+    config = load_config(args.config, overrides)
     data = config["data"]
     split_paths = {
         split: resolve_path(data[f"{split}_csv"]) for split in ("train", "val", "test")
