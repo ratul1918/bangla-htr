@@ -16,7 +16,7 @@ from src.experiment import build_vocabulary
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", default="configs/transformer_ctc.yaml")
+    parser.add_argument("--config", default="configs/local_gpu_crnn.yaml")
     parser.add_argument("--output", default="data/metadata/grapheme_vocabulary.json")
     args = parser.parse_args()
     vocabulary = build_vocabulary(load_config(args.config))
