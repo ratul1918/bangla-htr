@@ -29,10 +29,65 @@ from src.utils.reproducibility import environment_metadata, seed_everything
 from src.visualization.training_curves import plot_training_curves
 
 
+def select_run_directory(
+    config: dict,
+    smoke_test: bool,
+    resume: Path | None,
+    requested: Path | None,
+) -> Path:
+    """Select a stable run directory and protect existing checkpoints."""
+    if resume:
+        resume_directory = resume.expanduser().resolve().parent
+        if requested and requested.expanduser().resolve() != resume_directory:
+            raise ValueError("--run-dir must be the parent directory of --resume")
+        return resume_directory
+    if requested:
+        run_directory = requested.expanduser().resolve()
+        existing = [
+            path.name
+            for path in (run_directory / "last_model.pt", run_directory / "best_model.pt")
+            if path.exists()
+        ]
+        if existing:
+            raise FileExistsError(
+                f"Run directory already contains checkpoints {existing}; use --resume"
+            )
+        return run_directory
+    return create_run_directory(config, smoke_test)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--config", required=True)
+    parser = argparse.ArgumentParser(
+        description="Train a Bangla HTR CTC model with validated, resumable checkpoints."
+    )
+    parser.add_argument("--config", default="configs/local_gpu_crnn.yaml")
     parser.add_argument("--set", action="append", default=[])
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        help="Total target epoch (overrides training.epochs in the YAML config)",
+    )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        help="Per-step batch size; use gradient accumulation for a larger effective batch",
+    )
+    parser.add_argument("--num-workers", type=int, help="DataLoader worker processes")
+    parser.add_argument(
+        "--device",
+        choices=("auto", "cuda", "cpu", "mps"),
+        help="Training accelerator (the local GPU config defaults to CUDA)",
+    )
+    parser.add_argument(
+        "--data-root",
+        type=Path,
+        help="Directory containing BN-HTR_Dataset",
+    )
+    parser.add_argument(
+        "--metadata-dir",
+        type=Path,
+        help="Directory containing train.csv, val.csv, and test.csv",
+    )
     checkpoint_mode = parser.add_mutually_exclusive_group()
     checkpoint_mode.add_argument("--resume", type=Path)
     checkpoint_mode.add_argument(
@@ -42,12 +97,38 @@ def main() -> None:
     )
     parser.add_argument("--smoke-test", action="store_true")
     parser.add_argument("--overfit-one-batch", action="store_true")
+    parser.add_argument(
+        "--run-dir",
+        type=Path,
+        help="Stable output directory for checkpoints, metrics, plots, and environment metadata",
+    )
     args = parser.parse_args()
-    config = load_config(args.config, args.set)
+    overrides = list(args.set)
+    scalar_options = {
+        "training.epochs": args.epochs,
+        "training.batch_size": args.batch_size,
+        "training.num_workers": args.num_workers,
+        "training.device": args.device,
+    }
+    for key, value in scalar_options.items():
+        if value is not None:
+            overrides.append(f"{key}={json.dumps(value)}")
+    if args.data_root is not None:
+        overrides.append(
+            f"data.root={json.dumps(str(args.data_root.expanduser().resolve()))}"
+        )
+    if args.metadata_dir is not None:
+        metadata_dir = args.metadata_dir.expanduser().resolve()
+        for split in ("train", "val", "test"):
+            overrides.append(
+                f"data.{split}_csv={json.dumps(str(metadata_dir / f'{split}.csv'))}"
+            )
+    config = load_config(args.config, overrides)
     seed = int(config["experiment"].get("seed", 42))
     seed_everything(seed, deterministic=bool(config["experiment"].get("deterministic", True)))
 
     data = config["data"]
+    print("Preflight 1/4: validating writer-independent splits...", flush=True)
     split_report = validate_splits(
         {split: resolve_path(data[f"{split}_csv"]) for split in ("train", "val", "test")},
         data_root=resolve_path(data["root"]),
@@ -58,12 +139,36 @@ def main() -> None:
     if not split_report["passed"] and not data.get("allow_leakage", False):
         raise SystemExit(f"Serious data leakage detected: {split_report['serious']}")
 
-    device = select_device(config["training"].get("device", "auto"))
+    print("Preflight 2/4: building vocabulary and model...", flush=True)
+    try:
+        device = select_device(config["training"].get("device", "auto"))
+    except RuntimeError as error:
+        raise SystemExit(
+            f"Accelerator preflight failed: {error}. Run python scripts/check_gpu.py."
+        ) from error
     vocabulary = build_vocabulary(config)
     model_config = copy.deepcopy(config["model"])
     if args.resume or args.init_checkpoint:
         model_config["pretrained"] = False
     model = build_model(model_config, len(vocabulary)).to(device)
+    if args.resume:
+        try:
+            resume_preview = load_checkpoint(
+                args.resume.expanduser().resolve(), model, map_location=device
+            )
+            resume_vocabulary = vocabulary_from_checkpoint(resume_preview)
+        except (FileNotFoundError, RuntimeError, ValueError) as error:
+            raise SystemExit(f"Cannot resume checkpoint: {error}") from error
+        if resume_vocabulary.tokens != vocabulary.tokens:
+            raise SystemExit(
+                "Resume checkpoint vocabulary differs from the current training vocabulary"
+            )
+        target_epochs = 1 if args.smoke_test else int(config["training"]["epochs"])
+        if int(resume_preview["epoch"]) > target_epochs:
+            raise SystemExit(
+                f"Checkpoint epoch {resume_preview['epoch']} exceeds configured "
+                f"target {target_epochs}"
+            )
     initialization = None
     if args.init_checkpoint:
         initial_path = args.init_checkpoint.expanduser().resolve()
@@ -86,6 +191,7 @@ def main() -> None:
             "optimizer, scheduler, history, and early stopping were reset.",
             flush=True,
         )
+    print("Preflight 3/4: checking CTC feasibility for every sample...", flush=True)
     ctc_report = validate_ctc_feasibility(
         {split: resolve_path(data[f"{split}_csv"]) for split in ("train", "val", "test")},
         resolve_path(data["root"]),
@@ -110,6 +216,7 @@ def main() -> None:
         }
         for split in ("train", "val", "test")
     }
+    print("Preflight 4/4: building training and validation loaders...", flush=True)
     train_loader, val_loader = build_loaders(
         config, vocabulary, model, args.smoke_test, exclusions=exclusions
     )
@@ -117,11 +224,12 @@ def main() -> None:
     scheduler, interval = build_scheduler(optimizer, config["training"], len(train_loader))
     # Keep a resumed experiment in its original run directory so its metrics,
     # plots, and checkpoints remain one continuous, auditable record.
-    run_dir = (
-        args.resume.expanduser().resolve().parent
-        if args.resume
-        else create_run_directory(config, args.smoke_test)
-    )
+    try:
+        run_dir = select_run_directory(
+            config, args.smoke_test, args.resume, args.run_dir
+        )
+    except (FileExistsError, ValueError) as error:
+        raise SystemExit(str(error)) from error
     save_config(config, run_dir / "config.yaml")
     vocabulary.save(run_dir / "vocabulary.json")
     ctc_summary = {
