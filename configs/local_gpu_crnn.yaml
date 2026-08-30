@@ -1,0 +1,34 @@
+extends: baseline_crnn.yaml
+
+experiment:
+  name: local_gpu_crnn_ctc
+
+data:
+  root: data/raw
+  # BN-HTRd labels are reconstructed at word level and joined into line text.
+  # Codepoint mode remains compatible with the existing CRNN checkpoint series.
+  tokenization: codepoint
+
+training:
+  # Override this at launch with: --epochs N
+  epochs: 30
+  device: cuda
+  batch_size: 1
+  gradient_accumulation_steps: 8
+  learning_rate: 0.0003
+  mixed_precision: true
+  scheduler: warmup_cosine
+  warmup_steps: 300
+  num_workers: 4
+  pin_memory: true
+  persistent_workers: true
+  prefetch_factor: 2
+
+early_stopping:
+  enabled: true
+  metric: val_cer
+  patience: 15
+  min_delta: 0.0001
+
+decoder:
+  type: greedy
