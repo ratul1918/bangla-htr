@@ -1,0 +1,41 @@
+extends: local_gpu_crnn.yaml
+
+experiment:
+  name: local_gpu_robust_finetune
+
+augmentation:
+  enabled: true
+  probability: 0.30
+  rotation_degrees: 1.5
+  scale_min: 0.97
+  scale_max: 1.03
+  brightness: 0.06
+  contrast: 0.10
+  blur_probability: 0.08
+  noise_probability: 0.08
+  noise_std: 0.01
+  shear_probability: 0.06
+  shear_degrees: 1.5
+  shadow_probability: 0.06
+  compression_probability: 0.06
+  jpeg_quality_min: 65
+  jpeg_quality_max: 92
+  stroke_probability: 0.04
+  crop_jitter_fraction: 0.005
+  neighboring_fragment_probability: 0.02
+
+training:
+  epochs: 3
+  learning_rate: 0.00003
+  warmup_steps: 50
+  freeze_encoder_epochs: 0
+
+early_stopping:
+  enabled: true
+  patience: 3
+  min_delta: 0.0005
+
+initialization_guard:
+  enabled: true
+  max_val_cer: 0.17
+  max_val_wer: 0.36
