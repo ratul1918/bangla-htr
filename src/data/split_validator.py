@@ -11,6 +11,7 @@ from typing import Any
 import pandas as pd
 import torch
 from PIL import Image
+from tqdm.auto import tqdm
 
 from src.data.collate import required_ctc_timesteps
 from src.data.ground_truth import WORD_ID_PATTERN
@@ -194,7 +195,13 @@ def validate_ctc_feasibility(
         csv_path = Path(raw_csv).expanduser().resolve()
         frame = pd.read_csv(csv_path, keep_default_na=False)
         ratios: list[float] = []
-        for row_index, row in frame.iterrows():
+        rows = tqdm(
+            frame.iterrows(),
+            total=len(frame),
+            desc=f"CTC preflight {split}",
+            leave=False,
+        )
+        for row_index, row in rows:
             path = _resolve_image(str(row["image_path"]), csv_path, root)
             with Image.open(path) as image:
                 original_width, original_height = image.size
