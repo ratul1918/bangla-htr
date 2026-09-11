@@ -14,16 +14,26 @@ BLANK_TOKEN = "<BLANK>"
 UNK_TOKEN = "<UNK>"
 
 
-def normalize_text(text: str) -> str:
-    """Normalize canonically while preserving legitimate symbols and joiners."""
+def normalize_text(text: str, form: str | None = "NFC") -> str:
+    """Normalize text with an explicitly configured Unicode policy.
+
+    ``None`` and ``"none"`` disable normalization.  V8 uses NFC by default,
+    but storing the policy in the vocabulary keeps checkpoint evaluation and
+    fresh label encoding consistent.
+    """
     if not isinstance(text, str):
         raise TypeError(f"Expected text string, received {type(text).__name__}")
-    return unicodedata.normalize("NFC", text)
+    if form is None or str(form).lower() == "none":
+        return text
+    normalized_form = str(form).upper()
+    if normalized_form not in {"NFC", "NFD", "NFKC", "NFKD"}:
+        raise ValueError(f"Unsupported Unicode normalization form: {form!r}")
+    return unicodedata.normalize(normalized_form, text)
 
 
-def graphemes(text: str) -> list[str]:
+def graphemes(text: str, normalization: str | None = "NFC") -> list[str]:
     r"""Split extended Unicode grapheme clusters using Unicode ``\X`` semantics."""
-    return regex.findall(r"\X", normalize_text(text))
+    return regex.findall(r"\X", normalize_text(text, normalization))
 
 
 class GraphemeVocabulary:
@@ -34,11 +44,13 @@ class GraphemeVocabulary:
         tokens: Sequence[str] | None = None,
         add_unk: bool = True,
         strategy: str = "grapheme",
+        normalization: str | None = "NFC",
     ) -> None:
         if strategy not in {"grapheme", "codepoint"}:
             raise ValueError("strategy must be 'grapheme' or 'codepoint'")
         self.strategy = strategy
         self.add_unk = add_unk
+        self.normalization = normalization
         ordered = [BLANK_TOKEN]
         if add_unk:
             ordered.append(UNK_TOKEN)
@@ -56,8 +68,12 @@ class GraphemeVocabulary:
         return self.token_to_id.get(UNK_TOKEN)
 
     def tokenize(self, text: str) -> list[str]:
-        normalized = normalize_text(text)
-        return graphemes(normalized) if self.strategy == "grapheme" else list(normalized)
+        normalized = normalize_text(text, self.normalization)
+        return (
+            graphemes(normalized, normalization=None)
+            if self.strategy == "grapheme"
+            else list(normalized)
+        )
 
     @classmethod
     def build(
@@ -65,8 +81,11 @@ class GraphemeVocabulary:
         texts: Iterable[str],
         add_unk: bool = True,
         strategy: str = "grapheme",
+        normalization: str | None = "NFC",
     ) -> GraphemeVocabulary:
-        vocabulary = cls(add_unk=add_unk, strategy=strategy)
+        vocabulary = cls(
+            add_unk=add_unk, strategy=strategy, normalization=normalization
+        )
         frequencies: Counter[str] = Counter()
         for text in texts:
             frequencies.update(vocabulary.tokenize(text))
@@ -114,7 +133,7 @@ class GraphemeVocabulary:
     def to_dict(self) -> dict:
         return {
             "version": 1,
-            "normalization": "NFC",
+            "normalization": self.normalization,
             "strategy": self.strategy,
             "blank_token": BLANK_TOKEN,
             "blank_id": self.blank_id,
@@ -137,6 +156,7 @@ class GraphemeVocabulary:
             tokens=data["tokens"][2 if data.get("unk_token") else 1 :],
             add_unk=bool(data.get("unk_token")),
             strategy=data.get("strategy", "grapheme"),
+            normalization=data.get("normalization", "NFC"),
         )
         vocabulary.frequencies = Counter(data.get("frequencies", {}))
         if vocabulary.tokens != data["tokens"]:

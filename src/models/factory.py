@@ -6,7 +6,7 @@ from typing import Any
 
 from torch import nn
 
-from src.models.cnn_encoder import CNNEncoder
+from src.models.cnn_encoder_v8 import CNNEncoder
 from src.models.ctc_models import make_bilstm_model, make_transformer_model
 from src.models.resnet_encoder import ResNet18Encoder
 

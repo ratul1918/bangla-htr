@@ -1,0 +1,11 @@
+extends: colab_verified.yaml
+experiment:
+  name: colab_verified_pilot
+data:
+  train_limit: 512
+  val_limit: 128
+training:
+  epochs: 3
+  warmup_steps: 50
+early_stopping:
+  patience: 4

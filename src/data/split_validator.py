@@ -11,7 +11,6 @@ from typing import Any
 import pandas as pd
 import torch
 from PIL import Image
-from tqdm.auto import tqdm
 
 from src.data.collate import required_ctc_timesteps
 from src.data.ground_truth import WORD_ID_PATTERN
@@ -187,30 +186,46 @@ def validate_ctc_feasibility(
     max_width: int,
     output_length_fn,
     warning_ratio: float = 0.8,
+    min_width: int = 1,
 ) -> dict[str, Any]:
     """Check every label against its post-resize CTC frame budget."""
     root = Path(data_root).expanduser().resolve()
-    report: dict[str, Any] = {"splits": {}, "infeasible": [], "near_limit": []}
+    min_width_output_frames = int(output_length_fn(torch.tensor([min_width]))[0])
+    report: dict[str, Any] = {
+        "configuration": {
+            "image_height": image_height,
+            "min_width": min_width,
+            "max_width": max_width,
+            "min_width_output_frames": min_width_output_frames,
+            "warning_ratio": warning_ratio,
+        },
+        "splits": {},
+        "infeasible": [],
+        "near_limit": [],
+    }
+    maximum_required_frames = 0
+    minimum_input_frames: int | None = None
     for split, raw_csv in split_paths.items():
         csv_path = Path(raw_csv).expanduser().resolve()
         frame = pd.read_csv(csv_path, keep_default_na=False)
         ratios: list[float] = []
-        rows = tqdm(
-            frame.iterrows(),
-            total=len(frame),
-            desc=f"CTC preflight {split}",
-            leave=False,
-        )
-        for row_index, row in rows:
+        for row_index, row in frame.iterrows():
             path = _resolve_image(str(row["image_path"]), csv_path, root)
             with Image.open(path) as image:
                 original_width, original_height = image.size
             resized_width = min(
                 max_width, max(1, round(original_width * image_height / original_height))
             )
-            input_frames = int(output_length_fn(torch.tensor([resized_width]))[0])
+            effective_width = max(min_width, resized_width)
+            input_frames = int(output_length_fn(torch.tensor([effective_width]))[0])
             target = vocabulary.encode(str(row["text"]))
             required_frames = required_ctc_timesteps(target)
+            maximum_required_frames = max(maximum_required_frames, required_frames)
+            minimum_input_frames = (
+                input_frames
+                if minimum_input_frames is None
+                else min(minimum_input_frames, input_frames)
+            )
             ratio = required_frames / max(1, input_frames)
             ratios.append(ratio)
             record = {
@@ -219,6 +234,7 @@ def validate_ctc_feasibility(
                 "image_path": str(row["image_path"]),
                 "required_frames": required_frames,
                 "input_frames": input_frames,
+                "effective_width": effective_width,
                 "ratio": ratio,
             }
             if required_frames > input_frames:
@@ -230,6 +246,8 @@ def validate_ctc_feasibility(
             "maximum_feasibility_ratio": max(ratios, default=0.0),
             "mean_feasibility_ratio": sum(ratios) / max(1, len(ratios)),
         }
+    report["maximum_required_frames"] = maximum_required_frames
+    report["minimum_input_frames"] = minimum_input_frames or 0
     report["passed"] = not report["infeasible"]
     return report
 

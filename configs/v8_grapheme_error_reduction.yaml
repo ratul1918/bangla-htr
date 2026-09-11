@@ -1,0 +1,75 @@
+extends: colab_verified.yaml
+
+experiment:
+  name: v8_grapheme_error_reduction
+  seed: 42
+  deterministic: true
+
+data:
+  tokenization: codepoint
+  unicode_normalization: NFC
+
+image:
+  height: 80
+  min_width: 640
+
+model:
+  type: resnet_transformer_ctc
+  dropout: 0.15
+
+training:
+  epochs: 40
+  learning_rate: 0.00002
+  encoder_learning_rate: 0.000005
+  weight_decay: 0.0001
+  scheduler: warmup_cosine
+  warmup_epochs: 2
+  min_lr: 0.000001
+
+early_stopping:
+  monitor: val_cer
+  mode: min
+  patience: 8
+  min_delta: 0.001
+
+augmentation:
+  enabled: true
+  probability: 0.45
+  rotation_degrees: 2.0
+  shear_degrees: 2.0
+  translate_fraction: 0.02
+  scale_min: 0.97
+  scale_max: 1.03
+  perspective_probability: 0.05
+  perspective_magnitude: 0.01
+  brightness_contrast_probability: 0.40
+  brightness: 0.06
+  contrast: 0.10
+  blur_probability: 0.05
+  noise_probability: 0.08
+  noise_std: 0.01
+  stroke_variation_probability: 0.04
+
+decoder:
+  type: greedy
+  beam_width: 10
+  validation_beam_widths: [5, 10, 25]
+
+sampling:
+  confusion_aware:
+    enabled: true
+    multiplier: 1.5
+  hard_example_mining:
+    enabled: true
+    mixture_fraction: 0.25
+    pool_fraction: 0.20
+
+checkpointing:
+  top_k:
+    enabled: true
+    k: 3
+
+diagnostics:
+  character_confusions:
+    enabled: true
+    top_k: 50

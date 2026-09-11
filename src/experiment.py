@@ -15,6 +15,7 @@ from src.data.collate import CTCCollator
 from src.data.dataset import BanglaHTRDataset, create_dataloader
 from src.data.transforms import HandwritingTransform, ImageTransformConfig
 from src.data.vocabulary import GraphemeVocabulary
+from src.training.sampling import DEFAULT_CONFUSION_TOKENS, TargetedTrainingSampler
 
 
 def build_vocabulary(config: dict[str, Any]) -> GraphemeVocabulary:
@@ -24,6 +25,7 @@ def build_vocabulary(config: dict[str, Any]) -> GraphemeVocabulary:
         frame["text"].astype(str),
         add_unk=bool(config["data"].get("add_unk", True)),
         strategy=str(config["data"].get("tokenization", "grapheme")),
+        normalization=config["data"].get("unicode_normalization", "NFC"),
     )
     return vocabulary
 
@@ -60,7 +62,7 @@ def build_loaders(
 ):
     exclusions = exclusions or {}
     image_config = ImageTransformConfig.from_dict(
-        config["image"], config.get("augmentation"), config.get("preprocessing")
+        config["image"], config.get("augmentation")
     )
     data_root = resolve_path(config["data"]["root"])
     train_dataset = BanglaHTRDataset(
@@ -113,26 +115,45 @@ def build_loaders(
         "persistent_workers": bool(training.get("persistent_workers", False)),
         "prefetch_factor": training.get("prefetch_factor", 2),
     }
-    train_loader = create_dataloader(train_dataset, shuffle=True, **common)
+    sampling = config.get("sampling", {})
+    sampler = None
+    confusion_enabled = bool(sampling.get("confusion_aware", {}).get("enabled", False))
+    hard_enabled = bool(sampling.get("hard_example_mining", {}).get("enabled", False))
+    if not smoke_test and (confusion_enabled or hard_enabled):
+        if isinstance(train_dataset, Subset):
+            labels = [
+                str(train_dataset.dataset.frame.iloc[index]["text"])
+                for index in train_dataset.indices
+            ]
+        else:
+            labels = train_dataset.frame["text"].astype(str).tolist()
+        confusion = sampling.get("confusion_aware", {})
+        hard = sampling.get("hard_example_mining", {})
+        sampler = TargetedTrainingSampler(
+            labels,
+            confusion_enabled=confusion_enabled,
+            confusion_multiplier=float(confusion.get("multiplier", 1.5)),
+            confusion_tokens=confusion.get("tokens", DEFAULT_CONFUSION_TOKENS),
+            hard_enabled=hard_enabled,
+            hard_fraction=float(hard.get("mixture_fraction", 0.25)),
+            hard_pool_fraction=float(hard.get("pool_fraction", 0.20)),
+            seed=seed,
+        )
+    train_loader = create_dataloader(train_dataset, shuffle=True, sampler=sampler, **common)
     val_loader = create_dataloader(val_dataset, shuffle=False, **common)
     return train_loader, val_loader
 
 
-def build_evaluation_loader(
+def build_test_loader(
     config: dict[str, Any],
     vocabulary: GraphemeVocabulary,
     model: torch.nn.Module,
-    split: str,
     excluded_image_paths: set[str] | None = None,
     limit: int | None = None,
 ):
-    if split not in {"train", "val", "test"}:
-        raise ValueError(f"Unsupported evaluation split: {split}")
-    image_config = ImageTransformConfig.from_dict(
-        config["image"], {"enabled": False}, config.get("preprocessing")
-    )
+    image_config = ImageTransformConfig.from_dict(config["image"], {"enabled": False})
     dataset = BanglaHTRDataset(
-        resolve_path(config["data"][f"{split}_csv"]),
+        resolve_path(config["data"]["test_csv"]),
         vocabulary,
         HandwritingTransform(image_config, training=False),
         resolve_path(config["data"]["root"]),
@@ -158,18 +179,37 @@ def build_evaluation_loader(
     )
 
 
-def build_test_loader(
+def build_validation_loader(
     config: dict[str, Any],
     vocabulary: GraphemeVocabulary,
     model: torch.nn.Module,
     excluded_image_paths: set[str] | None = None,
     limit: int | None = None,
 ):
-    return build_evaluation_loader(
-        config,
+    """Build a deterministic validation-only loader without opening test CSV."""
+    image_config = ImageTransformConfig.from_dict(config["image"], {"enabled": False})
+    dataset = BanglaHTRDataset(
+        resolve_path(config["data"]["val_csv"]),
         vocabulary,
-        model,
-        "test",
-        excluded_image_paths=excluded_image_paths,
+        HandwritingTransform(image_config, training=False),
+        resolve_path(config["data"]["root"]),
         limit=limit,
+        excluded_image_paths=excluded_image_paths,
+    )
+    collator = CTCCollator(
+        model.output_lengths,
+        width_multiple=model.horizontal_stride,
+        normalized_pad_value=(image_config.pad_value - image_config.mean) / image_config.std,
+    )
+    training = config["training"]
+    return create_dataloader(
+        dataset,
+        collator,
+        batch_size=int(training.get("batch_size", 16)),
+        shuffle=False,
+        seed=int(config["experiment"].get("seed", 42)),
+        num_workers=int(training.get("num_workers", 0)),
+        pin_memory=bool(training.get("pin_memory", False)),
+        persistent_workers=bool(training.get("persistent_workers", False)),
+        prefetch_factor=training.get("prefetch_factor", 2),
     )

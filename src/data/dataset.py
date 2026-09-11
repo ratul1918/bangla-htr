@@ -8,10 +8,11 @@ from typing import Any
 import pandas as pd
 import torch
 from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import Sampler
 
 from src.data.transforms import HandwritingTransform
 from src.data.vocabulary import GraphemeVocabulary, normalize_text
-from src.utils.reproducibility import seed_worker
+from src.v8_runtime import seed_worker
 
 
 class BanglaHTRDataset(Dataset):
@@ -25,6 +26,7 @@ class BanglaHTRDataset(Dataset):
         data_root: str | Path | None = None,
         limit: int | None = None,
         excluded_image_paths: set[str] | None = None,
+        normalization: str | None = None,
     ) -> None:
         self.csv_path = Path(csv_path).expanduser().resolve()
         self.frame = pd.read_csv(self.csv_path, keep_default_na=False)
@@ -38,6 +40,9 @@ class BanglaHTRDataset(Dataset):
                 ~self.frame["image_path"].astype(str).isin(excluded_image_paths)
             ].reset_index(drop=True)
         self.vocabulary = vocabulary
+        self.normalization = (
+            vocabulary.normalization if normalization is None else normalization
+        )
         self.transform = transform
         self.data_root = Path(data_root).expanduser().resolve() if data_root else None
 
@@ -61,7 +66,7 @@ class BanglaHTRDataset(Dataset):
     def __getitem__(self, index: int) -> dict[str, Any]:
         row = self.frame.iloc[index]
         image_path = self.resolve_image_path(str(row["image_path"]))
-        text = normalize_text(str(row["text"]))
+        text = normalize_text(str(row["text"]), self.normalization)
         image, width = self.transform(image_path)
         target = self.vocabulary.encode(text)
         if not target:
@@ -75,6 +80,7 @@ class BanglaHTRDataset(Dataset):
             "image_path": str(image_path),
             "writer_id": str(row.get("writer_id", "")),
             "sample_id": str(row.get("sample_id", row.get("line_id", index))),
+            "dataset_index": int(index),
         }
 
 
@@ -88,6 +94,7 @@ def create_dataloader(
     pin_memory: bool = False,
     persistent_workers: bool = False,
     prefetch_factor: int | None = None,
+    sampler: Sampler[int] | None = None,
 ) -> DataLoader:
     generator = torch.Generator().manual_seed(seed)
     kwargs: dict[str, Any] = {}
@@ -98,7 +105,8 @@ def create_dataloader(
     return DataLoader(
         dataset,
         batch_size=batch_size,
-        shuffle=shuffle,
+        shuffle=shuffle if sampler is None else False,
+        sampler=sampler,
         num_workers=num_workers,
         pin_memory=pin_memory,
         collate_fn=collate_fn,

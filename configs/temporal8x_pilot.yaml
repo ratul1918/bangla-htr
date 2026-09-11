@@ -1,0 +1,50 @@
+experiment:
+  name: temporal8x_pilot
+  seed: 42
+  run_dir: runs/temporal8x_pilot
+  fresh_initialization: true
+
+data:
+  train_csv: data/metadata/train.csv
+  val_csv: data/metadata/val.csv
+  vocabulary_csv: outputs/vocabulary_full.csv
+  writer_independent: true
+  unicode_normalization: NFC
+
+image:
+  height: 64
+  max_width: 3200
+  dynamic_ctc_safe_resizing: true
+
+model:
+  architecture: resnet18_transformer_ctc
+  horizontal_stride: 8
+  vertical_stride: 32
+  d_model: 256
+  transformer_layers: 2
+  attention_heads: 8
+  feedforward_dim: 1024
+  dropout: 0.1
+  positional_capacity: 2000
+  vocabulary_size: 167
+  ctc_blank_index: 0
+
+training:
+  epochs: 5
+  batch_size: 1
+  gradient_accumulation_steps: 8
+  effective_batch_size: 8
+  optimizer: adamw
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+  warmup_steps: 500
+  scheduler: warmup_cosine_5_epoch
+  gradient_clip: 5.0
+  mixed_precision: true
+  device: auto
+
+monitoring:
+  fixed_validation_samples: 20
+  prediction_epochs: [1, 2, 3, 4, 5]
+  blank_rate_warning: 0.95
+  exploding_gradient_norm: 1000.0

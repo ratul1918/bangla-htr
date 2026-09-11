@@ -30,12 +30,24 @@ class CTCCollator:
     def __call__(self, batch: list[dict[str, Any]]) -> dict[str, Any]:
         if not batch:
             raise ValueError("Cannot collate an empty batch")
+        inconsistent = [
+            item.get("sample_id", index)
+            for index, item in enumerate(batch)
+            if int(item["image"].shape[-1]) != int(item["width"])
+        ]
+        if inconsistent:
+            raise ValueError(
+                "Sample width must equal its final preprocessed canvas width: "
+                f"{inconsistent}"
+            )
         max_width = max(item["width"] for item in batch)
         padded_width = math.ceil(max_width / self.width_multiple) * self.width_multiple
         images = [
             functional.pad(item["image"], (0, padded_width - item["width"]), value=self.pad_value)
             for item in batch
         ]
+        # These widths include intentional min-width background. Only any later
+        # batch-to-maximum padding is excluded by the Transformer mask and CTC.
         widths = torch.tensor([item["width"] for item in batch], dtype=torch.long)
         input_lengths = self.output_length_fn(widths)
         targets = torch.tensor(
@@ -69,4 +81,7 @@ class CTCCollator:
             "image_paths": [item["image_path"] for item in batch],
             "writer_ids": [item["writer_id"] for item in batch],
             "sample_ids": [item["sample_id"] for item in batch],
+            "dataset_indices": [
+                int(item.get("dataset_index", index)) for index, item in enumerate(batch)
+            ],
         }

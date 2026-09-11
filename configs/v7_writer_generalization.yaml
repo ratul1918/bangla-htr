@@ -1,0 +1,49 @@
+extends: colab_60epoch_crnn.yaml
+
+experiment:
+  name: v7_writer_generalization
+
+# V7 preserves the completed V6 60-epoch CRNN architecture, codepoint
+# vocabulary, blank index, writer split, and image/CTC length policy.
+model:
+  dropout: 0.15
+
+training:
+  epochs: 30
+  optimizer: adamw
+  learning_rate: 0.00005
+  encoder_learning_rate: 0.00001
+  weight_decay: 0.0001
+  scheduler: warmup_cosine
+  warmup_epochs: 2
+  min_lr: 0.000001
+
+early_stopping:
+  enabled: true
+  monitor: val_cer
+  mode: min
+  patience: 8
+  min_delta: 0.001
+
+augmentation:
+  enabled: true
+  probability: 0.5
+  rotation_degrees: 2.5
+  shear_degrees: 3.0
+  translate_fraction: 0.025
+  scale_min: 0.95
+  scale_max: 1.05
+  perspective_probability: 0.08
+  perspective_magnitude: 0.015
+  brightness_contrast_probability: 0.5
+  brightness: 0.08
+  contrast: 0.12
+  blur_probability: 0.08
+  noise_probability: 0.10
+  noise_std: 0.012
+  stroke_variation_probability: 0.06
+
+diagnostics:
+  character_confusions:
+    enabled: true
+    top_k: 50

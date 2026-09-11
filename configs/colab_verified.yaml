@@ -1,0 +1,19 @@
+extends: transformer_ctc.yaml
+experiment:
+  name: colab_verified_codepoint
+data:
+  tokenization: codepoint
+model:
+  pretrained: true
+  transformer_layers: 2
+training:
+  epochs: 60
+  batch_size: 1
+  gradient_accumulation_steps: 8
+  learning_rate: 0.0003
+  encoder_learning_rate: 0.0001
+  scheduler: warmup_cosine
+  warmup_steps: 300
+early_stopping:
+  patience: 15
+  min_delta: 0.0001

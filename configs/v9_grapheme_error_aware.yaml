@@ -1,0 +1,69 @@
+extends: colab_verified.yaml
+
+experiment:
+  name: V9_grapheme_error_aware
+  seed: 42
+  deterministic: true
+
+data:
+  tokenization: codepoint
+  unicode_normalization: NFC
+
+image:
+  height: 80
+  min_width: 640
+
+model:
+  type: resnet_transformer_ctc
+  dropout: 0.15
+
+training:
+  epochs: 40
+  optimizer: adamw
+  visual_encoder_learning_rate: 0.000003
+  transformer_learning_rate: 0.000008
+  character_head_learning_rate: 0.000008
+  v9_learning_rate: 0.00003
+  learning_rate: 0.000008
+  weight_decay: 0.0001
+  scheduler: warmup_cosine
+  warmup_epochs: 2
+  min_lr: 0.000001
+
+grapheme_aux:
+  enabled: true
+  weight: 0.2
+
+error_aware:
+  enabled: true
+  frequency_power: 0.5
+  maximum_weight: 3.0
+
+writer_analysis:
+  enabled: true
+
+confidence_analysis:
+  enabled: true
+
+early_stopping:
+  monitor: val_cer
+  mode: min
+  patience: 8
+  min_delta: 0.001
+
+augmentation:
+  enabled: true
+  probability: 0.45
+  rotation_degrees: 2.0
+  shear_degrees: 0.0
+  translate_fraction: 0.02
+  scale_min: 0.97
+  scale_max: 1.03
+  perspective_probability: 0.0
+  brightness_contrast_probability: 0.40
+  brightness: 0.06
+  contrast: 0.10
+  blur_probability: 0.05
+  noise_probability: 0.08
+  noise_std: 0.01
+  stroke_variation_probability: 0.0
