@@ -22,8 +22,8 @@ from src.evaluation.evaluate import evaluate_model
 from src.evaluation.writer_analysis import analyze_writers
 from src.experiment import build_test_loader
 from src.metrics.length_analysis import analyze_lengths
-from src.models.factory import build_model
 from src.training.checkpoint import vocabulary_from_checkpoint
+from src.v10.inference import build_checkpoint_model
 from src.utils.device import select_device
 from src.utils.logging import write_json
 from src.visualization.analysis_plots import plot_length_analysis, plot_writer_cer
@@ -74,8 +74,7 @@ def main() -> None:
     config = checkpoint["config"]
     vocabulary = vocabulary_from_checkpoint(checkpoint)
     device = select_device(config["training"].get("device", "auto"))
-    model = build_model(config["model"], len(vocabulary)).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"])
+    model = build_checkpoint_model(checkpoint, len(vocabulary), device)
     data = config["data"]
     ctc_report = validate_ctc_feasibility(
         {"test": resolve_path(data["test_csv"])},
@@ -84,6 +83,7 @@ def main() -> None:
         int(config["image"]["height"]),
         int(config["image"]["max_width"]),
         model.output_lengths,
+        min_width=int(config["image"].get("min_width", 1)),
     )
     policy = data.get("ctc_infeasible_policy", "error")
     if ctc_report["infeasible"] and policy != "exclude_with_manifest":
@@ -95,7 +95,13 @@ def main() -> None:
     decoder = args.decoder or config["decoder"].get("type", "greedy")
     beam_width = args.beam_width or int(config["decoder"].get("beam_width", 10))
     metrics, predictions = evaluate_model(
-        model, loader, vocabulary, device, decoder, beam_width
+        model,
+        loader,
+        vocabulary,
+        device,
+        decoder,
+        beam_width,
+        normalization=config["data"].get("unicode_normalization", "NFC"),
     )
     metrics.update(
         experiment=config["experiment"]["name"],

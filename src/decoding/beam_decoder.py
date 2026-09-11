@@ -8,7 +8,6 @@ from collections import defaultdict
 import torch
 
 from src.data.vocabulary import GraphemeVocabulary
-from src.decoding.language_model import TokenNGramLanguageModel
 
 NEG_INF = float("-inf")
 
@@ -25,18 +24,27 @@ def _decode_one(
     log_probs: torch.Tensor,
     blank_id: int,
     beam_width: int,
-    language_model: TokenNGramLanguageModel | None = None,
-    lm_weight: float = 0.0,
+    language_model=None,
+    language_model_weight: float = 0.0,
     word_bonus: float = 0.0,
+    space_id: int | None = None,
+    token_prune: int | None = None,
 ) -> list[int]:
     beams: dict[tuple[int, ...], tuple[float, float]] = {(): (0.0, NEG_INF)}
     for frame in log_probs:
         next_beams: dict[tuple[int, ...], list[float]] = defaultdict(
             lambda: [NEG_INF, NEG_INF]
         )
-        top_ids = torch.topk(frame, min(frame.numel(), beam_width * 2)).indices.tolist()
+        # Consider every class. Token-level top-k pruning is not equivalent to
+        # prefix beam search because many alignments can accumulate probability
+        # into a prefix whose individual frame scores are not locally top-k.
+        if token_prune is not None and token_prune < frame.numel():
+            token_ids = set(frame.topk(token_prune).indices.tolist())
+            token_ids.add(blank_id)
+        else:
+            token_ids = range(frame.numel())
         for prefix, (prob_blank, prob_nonblank) in beams.items():
-            for token in top_ids:
+            for token in token_ids:
                 probability = float(frame[token])
                 if token == blank_id:
                     next_beams[prefix][0] = _log_add(
@@ -45,25 +53,27 @@ def _decode_one(
                     continue
                 end = prefix[-1] if prefix else None
                 extended = prefix + (token,)
-                fusion = (
-                    language_model.extension_score(prefix, token, lm_weight, word_bonus)
-                    if language_model is not None
-                    else 0.0
-                )
+                language_delta = 0.0
+                if language_model is not None and language_model_weight:
+                    language_delta += language_model_weight * language_model.log_probability(
+                        prefix, token
+                    )
+                if space_id is not None and token == space_id:
+                    language_delta += word_bonus
                 if token == end:
                     next_beams[prefix][1] = _log_add(
                         next_beams[prefix][1], prob_nonblank + probability
                     )
                     next_beams[extended][1] = _log_add(
-                        next_beams[extended][1], prob_blank + probability + fusion
+                        next_beams[extended][1],
+                        prob_blank + probability + language_delta,
                     )
                 else:
                     next_beams[extended][1] = _log_add(
                         next_beams[extended][1],
-                        prob_blank + probability,
-                        prob_nonblank + probability,
+                        prob_blank + probability + language_delta,
+                        prob_nonblank + probability + language_delta,
                     )
-                    next_beams[extended][1] += fusion
         ranked = sorted(
             next_beams.items(),
             key=lambda item: _log_add(item[1][0], item[1][1]),
@@ -80,22 +90,33 @@ def beam_search_decode(
     vocabulary: GraphemeVocabulary,
     input_lengths: torch.Tensor,
     beam_width: int = 10,
-    language_model: TokenNGramLanguageModel | None = None,
-    lm_weight: float = 0.0,
+    language_model=None,
+    language_model_weight: float = 0.0,
     word_bonus: float = 0.0,
+    token_prune: int | None = None,
+    lm_weight: float | None = None,
 ) -> list[str]:
+    if lm_weight is not None:
+        if language_model_weight != 0.0 and language_model_weight != float(lm_weight):
+            raise ValueError("Conflicting language-model weights")
+        language_model_weight = float(lm_weight)
     if beam_width < 1:
         raise ValueError("beam_width must be positive")
+    if language_model_weight < 0:
+        raise ValueError("language_model_weight must not be negative")
+    if token_prune is not None and token_prune < 1:
+        raise ValueError("token_prune must be positive")
     log_probs = logits.log_softmax(dim=-1).detach().cpu()
+    space_id = vocabulary.token_to_id.get(" ")
     return [
         vocabulary.decode(
             _decode_one(
-                log_probs[index, : int(length)],
-                vocabulary.blank_id,
-                beam_width,
-                language_model,
-                lm_weight,
-                word_bonus,
+                log_probs[index, : int(length)], vocabulary.blank_id, beam_width,
+                language_model=language_model,
+                language_model_weight=language_model_weight,
+                word_bonus=word_bonus,
+                space_id=space_id,
+                token_prune=token_prune,
             )
         )
         for index, length in enumerate(input_lengths.cpu().tolist())

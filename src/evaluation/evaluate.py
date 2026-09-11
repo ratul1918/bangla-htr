@@ -10,8 +10,7 @@ from tqdm.auto import tqdm
 
 from src.data.vocabulary import GraphemeVocabulary, graphemes
 from src.decoding.beam_decoder import beam_search_decode
-from src.decoding.greedy_decoder import greedy_decode, heuristic_confidence
-from src.decoding.language_model import TokenNGramLanguageModel
+from src.decoding.greedy_decoder import greedy_decode
 from src.metrics.length_analysis import length_group
 from src.metrics.text_metrics import corpus_metrics, edit_distance
 
@@ -24,9 +23,7 @@ def evaluate_model(
     device: torch.device,
     decoder: str = "greedy",
     beam_width: int = 10,
-    language_model: TokenNGramLanguageModel | None = None,
-    lm_weight: float = 0.0,
-    word_bonus: float = 0.0,
+    normalization: str | None = "NFC",
 ) -> tuple[dict[str, Any], pd.DataFrame]:
     model.eval()
     records: list[dict[str, Any]] = []
@@ -34,18 +31,11 @@ def evaluate_model(
         images = batch["images"].to(device)
         widths = batch["widths"].to(device)
         logits, input_lengths = model(images, widths)
-        frame_confidences = heuristic_confidence(logits, input_lengths)
         if decoder == "greedy":
             predictions = greedy_decode(logits, vocabulary, input_lengths)
         elif decoder == "beam":
             predictions = beam_search_decode(
-                logits,
-                vocabulary,
-                input_lengths,
-                beam_width=beam_width,
-                language_model=language_model,
-                lm_weight=lm_weight,
-                word_bonus=word_bonus,
+                logits, vocabulary, input_lengths, beam_width=beam_width
             )
         else:
             raise ValueError(f"Unsupported decoder: {decoder}")
@@ -69,19 +59,13 @@ def evaluate_model(
                     "exact_match": ground_truth == prediction,
                     "length_group": length_group(len(target_tokens)),
                     "decoder": decoder,
-                    "frame_confidence_heuristic": frame_confidences[index],
-                    "frame_confidence_is_calibrated": False,
                 }
             )
     predictions = pd.DataFrame(records)
     metrics = corpus_metrics(
-        predictions["ground_truth"].tolist(), predictions["prediction"].tolist()
+        predictions["ground_truth"].tolist(),
+        predictions["prediction"].tolist(),
+        normalization=normalization,
     )
-    metrics.update(
-        decoder=decoder,
-        beam_width=beam_width if decoder == "beam" else None,
-        lm_order=language_model.order if language_model is not None else None,
-        lm_weight=lm_weight if language_model is not None else None,
-        word_bonus=word_bonus if language_model is not None else None,
-    )
+    metrics.update(decoder=decoder, beam_width=beam_width if decoder == "beam" else None)
     return metrics, predictions
