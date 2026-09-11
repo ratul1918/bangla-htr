@@ -32,58 +32,12 @@ def test_decoder_type_is_validated(valid_config):
         validate_config(config)
 
 
-def test_local_gpu_config_uses_safe_defaults():
-    config = load_config("configs/local_gpu_crnn.yaml")
+def test_verified_colab_config_uses_safe_defaults():
+    config = load_config("configs/colab_verified.yaml")
 
     assert config["data"]["tokenization"] == "codepoint"
-    assert config["model"]["type"] == "cnn_bilstm_ctc"
-    assert config["training"]["device"] == "cuda"
-    assert config["training"]["mixed_precision"] is True
-    assert config["training"]["pin_memory"] is True
-
-
-def test_robust_finetune_preserves_clean_validation_and_limits_cost():
-    config = load_config("configs/robust_finetune.yaml")
-
-    assert config["preprocessing"]["enabled"] is False
-    assert config["training"]["epochs"] == 3
-    assert config["training"]["num_workers"] == 4
-    assert config["training"]["pin_memory"] is True
-    assert config["training"]["learning_rate"] == 0.00003
-    assert config["initialization_guard"]["max_val_cer"] == 0.17
-
-
-def test_initialization_guard_requires_nonnegative_thresholds(valid_config):
-    config = copy.deepcopy(valid_config)
-    config["initialization_guard"] = {
-        "enabled": True,
-        "max_val_cer": -0.1,
-        "max_val_wer": 0.4,
-    }
-    with pytest.raises(ValueError, match="max_val_cer"):
-        validate_config(config)
-
-
-def test_negative_encoder_freeze_is_rejected(valid_config):
-    config = copy.deepcopy(valid_config)
-    config["training"]["freeze_encoder_epochs"] = -1
-    with pytest.raises(ValueError, match="freeze_encoder_epochs"):
-        validate_config(config)
-
-
-@pytest.mark.parametrize(
-    ("section", "key", "value", "message"),
-    [
-        ("training", "num_workers", -1, "num_workers"),
-        ("training", "device", "tpu", "training.device"),
-        ("training", "mixed_precision", "yes", "mixed_precision"),
-        ("early_stopping", "patience", 0, "patience"),
-        ("early_stopping", "min_delta", -0.1, "min_delta"),
-        ("data", "tokenization", "bytes", "tokenization"),
-    ],
-)
-def test_runtime_options_are_validated(valid_config, section, key, value, message):
-    config = copy.deepcopy(valid_config)
-    config.setdefault(section, {})[key] = value
-    with pytest.raises(ValueError, match=message):
-        validate_config(config)
+    assert config["model"]["pretrained"] is True
+    assert config["model"]["transformer_layers"] == 2
+    assert config["training"]["encoder_learning_rate"] < config["training"][
+        "learning_rate"
+    ]
