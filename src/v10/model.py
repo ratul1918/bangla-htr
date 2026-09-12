@@ -11,6 +11,8 @@ from __future__ import annotations
 import torch
 from torch import nn
 
+from src.v10.continuation import assert_architecture_compatible, assert_vocabulary
+
 
 class TemporalResidualRefiner(nn.Module):
     """Depthwise/local temporal refinement with a stable residual initialization."""
@@ -106,4 +108,55 @@ def load_v9_weights_only(model: V10GraphemeAwareCTC, checkpoint_path, map_locati
         "missing_keys": missing,
         "unexpected_keys": unexpected,
         "weights_only": True,
+    }
+
+
+def load_v10_weights_only(
+    model: V10GraphemeAwareCTC,
+    checkpoint_path,
+    char_vocab,
+    graph_vocab,
+    current_config: dict,
+    map_location="cpu",
+) -> dict:
+    """Load a same-architecture V10 checkpoint without optimizer state.
+
+    This is the explicit optimization-recovery path: recognition tensors,
+    vocabulary semantics, and topology are checked, while optimizer,
+    scheduler, scaler, epoch counter, and early-stopping state are ignored by
+    the caller and freshly constructed for the new stage.
+    """
+    checkpoint = torch.load(checkpoint_path, map_location=map_location, weights_only=False)
+    if checkpoint.get("format_version") != 10 or checkpoint.get("model_family") != "BN_HTR_V10_HIGH_ACCURACY":
+        raise ValueError("V10 initialization requires a BN_HTR_V10_HIGH_ACCURACY checkpoint")
+    assert_vocabulary(checkpoint, char_vocab, graph_vocab)
+    assert_architecture_compatible(checkpoint.get("config", {}), current_config)
+    state = checkpoint.get("model_state_dict")
+    if not isinstance(state, dict):
+        raise ValueError("V10 checkpoint has no model_state_dict")
+    current = model.state_dict()
+    missing = sorted(set(current) - set(state))
+    unexpected = sorted(set(state) - set(current))
+    shape_mismatches = {
+        key: (tuple(state[key].shape), tuple(current[key].shape))
+        for key in current
+        if key in state and state[key].shape != current[key].shape
+    }
+    if missing or unexpected or shape_mismatches:
+        raise RuntimeError(
+            "Incompatible V10 initialization checkpoint: "
+            f"missing={missing}, unexpected={unexpected}, shapes={shape_mismatches}"
+        )
+    model.load_state_dict(state, strict=True)
+    return {
+        "checkpoint": str(checkpoint_path),
+        "source_epoch": checkpoint.get("epoch"),
+        "source_best_val_cer": checkpoint.get("best_val_cer"),
+        "source_best_metrics": checkpoint.get("best_metrics", {}),
+        "missing_keys": [],
+        "unexpected_keys": [],
+        "weights_only": True,
+        "optimizer_restored": False,
+        "scheduler_restored": False,
+        "scaler_restored": False,
     }

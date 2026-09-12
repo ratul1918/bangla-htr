@@ -103,6 +103,13 @@ def validate_config(config: dict[str, Any]) -> None:
         raise ValueError("training.learning_rate must be numeric") from error
     if learning_rate <= 0:
         raise ValueError("training.learning_rate must be greater than 0")
+    if "scheduler_epochs" in training and int(training["scheduler_epochs"]) < 1:
+        raise ValueError("training.scheduler_epochs must be at least 1")
+    min_lrs = training.get("min_lrs")
+    if isinstance(min_lrs, dict) and any(float(value) < 0 for value in min_lrs.values()):
+        raise ValueError("training.min_lrs must not contain negative values")
+    if isinstance(min_lrs, (list, tuple)) and any(float(value) < 0 for value in min_lrs):
+        raise ValueError("training.min_lrs must not contain negative values")
     decoder_type = str(config["decoder"].get("type", "greedy"))
     if decoder_type not in {"greedy", "beam"}:
         raise ValueError(f"Unsupported decoder.type: {decoder_type}")

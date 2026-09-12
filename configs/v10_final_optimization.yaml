@@ -1,0 +1,68 @@
+extends: v10_high_accuracy.yaml
+
+# Final validation-only recovery stage. The notebook copies the checkpoint's
+# architecture sections before applying these training settings, so tensor
+# topology and vocabulary remain frozen exactly.
+experiment:
+  name: V10_final_optimization_seed42
+  seed: 42
+  deterministic: true
+
+training:
+  epochs: 130
+  scheduler_epochs: 50
+  optimizer: adamw
+  learning_rate: 0.000008
+  visual_encoder_learning_rate: 0.00000075
+  transformer_learning_rate: 0.000008
+  character_head_learning_rate: 0.000015
+  v9_learning_rate: 0.000008
+  v10_learning_rate: 0.000008
+  weight_decay: 0.0003
+  scheduler: warmup_cosine
+  warmup_epochs: 2
+  min_lrs:
+    visual_encoder: 0.0000001
+    transformer: 0.0000005
+    character_head: 0.0000005
+    v9_components: 0.00000025
+    v10_refiner: 0.00000025
+  gradient_accumulation_steps: 16
+  gradient_clip: 5.0
+  mixed_precision: true
+  num_workers: 0
+  pin_memory: true
+  freeze_visual_batch_norm: true
+  normalize_ctc_by_target_length: true
+  fine_tuning_stages:
+    - name: stage_a_head_recovery
+      duration_epochs: 3
+      freeze_visual_encoder: true
+      freeze_visual_batch_norm: true
+    - name: stage_b_joint_adaptation
+      duration_epochs: 17
+      freeze_visual_encoder: false
+      freeze_visual_batch_norm: true
+    - name: stage_c_low_lr_convergence
+      duration_epochs: null
+      freeze_visual_encoder: false
+      freeze_visual_batch_norm: true
+
+grapheme_aux:
+  enabled: true
+  character_weight: 1.0
+  weight: 0.05
+
+augmentation:
+  enabled: true
+  strength: light
+
+early_stopping:
+  monitor: val_cer
+  mode: min
+  patience: 10
+  min_delta: 0.0001
+
+targets:
+  validation_cer: 0.07
+  validation_wer: 0.25

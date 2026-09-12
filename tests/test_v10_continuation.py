@@ -2,7 +2,14 @@ import copy, sys
 from pathlib import Path
 import pytest
 import torch
-from src.v10.continuation import excellent_status, accumulation_divisor, assert_vocabulary
+from src.v10.continuation import (
+    excellent_status,
+    accumulation_divisor,
+    assert_vocabulary,
+    best_metrics_from_history,
+    is_better_metrics,
+    stage_for_epoch,
+)
 from src.configuration import load_config, save_config
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts'))
@@ -22,6 +29,24 @@ def test_joint_goals(cer,wer,accuracy,passed):
 def test_empty_metrics_never_pass():
     assert not excellent_status({})['excellent_target_met']
     assert not excellent_status(dict(samples=0,cer=0,wer=0,exact_accuracy=1))['excellent_target_met']
+
+
+def test_checkpoint_selection_uses_requested_tie_breakers():
+    incumbent = {"cer": 0.08, "grapheme_cer": 0.12, "wer": 0.30, "exact_accuracy": 0.10, "loss": 0.4}
+    assert is_better_metrics({**incumbent, "grapheme_cer": 0.11}, incumbent)
+    assert not is_better_metrics({**incumbent, "cer": 0.081}, incumbent)
+    history = [{"epoch": 1, "val_cer": 0.08, "val_grapheme_cer": 0.12, "val_wer": 0.3, "val_exact_accuracy": 0.1, "val_loss": 0.4, "val_samples": 2},
+               {"epoch": 2, "val_cer": 0.08, "val_grapheme_cer": 0.11, "val_wer": 0.3, "val_exact_accuracy": 0.1, "val_loss": 0.4, "val_samples": 2}]
+    assert best_metrics_from_history(history)["epoch"] == 2
+
+
+def test_fine_tuning_curriculum_resolves_freeze_stages():
+    stages = [{"name": "A", "duration_epochs": 2, "freeze_visual_encoder": True},
+              {"name": "B", "duration_epochs": 3, "freeze_visual_encoder": False},
+              {"name": "C", "duration_epochs": None, "freeze_visual_encoder": False}]
+    assert stage_for_epoch(stages, 1)["name"] == "A"
+    assert stage_for_epoch(stages, 3)["name"] == "B"
+    assert stage_for_epoch(stages, 6)["name"] == "C"
 
 def test_partial_gradient_window_matches_mean():
     a=torch.tensor(2.,requires_grad=True);b=torch.tensor(2.,requires_grad=True)

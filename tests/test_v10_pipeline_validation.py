@@ -1,3 +1,4 @@
+import pytest
 import torch
 from PIL import Image
 
@@ -50,3 +51,22 @@ def test_width_mask_is_training_only():
     validation_tensor, _ = HandwritingTransform(config, training=False)(image)
     assert torch.any(train_tensor == 1.0)
     assert torch.all(validation_tensor == -1.0)
+
+
+def test_augmentation_strength_presets_are_configurable_and_overridable():
+    light = ImageTransformConfig.from_dict(
+        {"height": 32, "max_width": 128, "min_width": 64},
+        {"enabled": True, "strength": "light"},
+    )
+    strong_default = ImageTransformConfig.from_dict(
+        {"height": 32, "max_width": 128, "min_width": 64},
+        {"enabled": True, "strength": "strong"},
+    )
+    strong = ImageTransformConfig.from_dict(
+        {"height": 32, "max_width": 128, "min_width": 64},
+        {"enabled": True, "strength": "strong", "rotation_degrees": 1.0},
+    )
+    assert light.rotation_degrees < strong_default.rotation_degrees
+    assert strong.rotation_degrees == 1.0
+    with pytest.raises(ValueError, match="augmentation.strength"):
+        ImageTransformConfig.from_dict({}, {"strength": "unsafe"})

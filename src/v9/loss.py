@@ -22,12 +22,16 @@ class V9MultiTaskCTCLoss(nn.Module):
         char_token_weights: torch.Tensor | None = None,
         grapheme_token_weights: torch.Tensor | None = None,
         normalize_by_target_length: bool = False,
+        char_weight: float = 1.0,
     ) -> None:
         super().__init__()
+        if char_weight <= 0:
+            raise ValueError("char_weight must be greater than 0")
         if not 0 <= grapheme_weight <= 1:
             raise ValueError("grapheme_weight must be in [0, 1]")
         self.char_blank = char_blank
         self.grapheme_blank = grapheme_blank
+        self.char_weight = float(char_weight)
         self.grapheme_weight = grapheme_weight
         self.error_aware = error_aware
         self.normalize_by_target_length = bool(normalize_by_target_length)
@@ -69,8 +73,15 @@ class V9MultiTaskCTCLoss(nn.Module):
             ).to(grapheme_each)
         char_loss = (char_each * char_weights).sum() / char_weights.sum()
         graph_loss = (grapheme_each * graph_weights).sum() / graph_weights.sum()
+        weighted_char = self.char_weight * char_loss
         auxiliary = self.grapheme_weight * graph_loss
-        total = char_loss + auxiliary
+        total = weighted_char + auxiliary
         if not torch.isfinite(total):
             raise FloatingPointError("Non-finite V9 CTC loss")
-        return {"total": total, "char": char_loss, "grapheme": graph_loss, "auxiliary": auxiliary}
+        return {
+            "total": total,
+            "char": char_loss,
+            "grapheme": graph_loss,
+            "auxiliary": auxiliary,
+            "weighted_char": weighted_char,
+        }

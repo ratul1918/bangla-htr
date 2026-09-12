@@ -1,33 +1,26 @@
-# V10 final continuation and evaluation guide
+# V10 final optimization recovery guide
 
 ## Purpose
 
-This version continues the completed seed-42 V10 experiment for exactly 20
-additional epochs. A checkpoint at epoch 42 normally continues through epoch
-62. The update addresses the observed gap between falling training loss and
-stagnant validation loss, with the main practical objective of reducing word
-error rate without changing checkpoint tensor shapes or the neural model
-family.
+This version continues the completed seed-42 V10 experiment after epoch 80 for
+up to 50 additional epochs (normally targeting epoch 130). It addresses the
+observed gap between falling training loss and stagnant validation loss by
+resetting the exhausted optimization state while keeping checkpoint tensor
+shapes and the neural model family unchanged.
 
-The phase-one measurements that motivated the update were:
+The epoch-50–80 measurements that motivated the update were:
 
 | Measurement | Observed value |
 | --- | ---: |
-| Best validation CER | 10.97% |
-| Validation WER at the best-CER point | 35.19% |
-| Exact sequence accuracy | 10.89% |
-| Training loss, epoch 23 to 42 | 16.42 to 11.13 |
-| Validation loss range | approximately 22.5 to 24.4 |
+| Validation CER, epoch 50 → 80 | 8.6926% → 8.2735% |
+| Validation WER, epoch 50 → 80 | 29.7764% → 28.1073% |
+| Exact sequence accuracy at epoch 80 | 15.3137% |
+| Training loss, epoch 50 → 80 | 0.459734 → 0.382172 |
+| Validation loss, epoch 50 → 80 | approximately flat at 0.405 |
 
-The numerical acceptance gate for the final validation configuration is:
-
-- CER no greater than 5%
-- WER no greater than 15%
-- exact sequence accuracy greater than 50%
-
-These are measured targets. The code does not claim that an unexecuted
-training run has achieved them. It prevents held-out test evaluation until one
-frozen validation configuration passes all three conditions together.
+The requested improvement targets (CER below 7%, WER below 25%) are measured
+outcomes, not hard-coded assertions or guaranteed results. The notebook keeps
+the held-out test sealed during model selection.
 
 ## Preserved architecture
 
@@ -49,11 +42,11 @@ Transformer decoder and it does not change the trained model architecture.
 
 ## Training changes
 
-The continuation starts from the historically best model weights while
-preserving the completed epoch number and history. The first continuation run
-creates a fresh optimizer, scheduler, and early-stopping counter. Interrupted
-runs resume from `last_model.pt` with optimizer, scheduler, scaler, random
-state, and history restored.
+The continuation starts from `best_model.pt` through epoch 80 while preserving
+the completed epoch number and history. The first run creates a fresh AdamW
+optimizer, warmup-cosine scheduler, and CER patience counter. Interrupted runs
+resume from `last_model.pt` with optimizer, scheduler, scaler, random state,
+DataLoader state, and history restored.
 
 The anti-overfitting changes are:
 
@@ -64,13 +57,11 @@ The anti-overfitting changes are:
 - normalize each sample's CTC loss by its target length before batch averaging;
 - disable the inherited error-aware whole-line weighting;
 - reduce the auxiliary grapheme loss weight to 0.05;
-- use AdamW weight decay of 0.001 and dropout of 0.25;
-- monitor validation loss with `ReduceLROnPlateau` and enforce a learning-rate
-  floor;
-- retain every continuation checkpoint plus separate best-CER, best-WER, and
-  best-loss checkpoints;
-- average the three lowest-WER continuation checkpoints while copying integer
-  BatchNorm counters from the newest selected checkpoint.
+- use AdamW with a conservative final-stage weight decay;
+- monitor validation CER with lexicographic CER/grapheme-CER/WER/exact/loss
+  checkpoint selection and meaningful per-group learning-rate floors;
+- retain `best_model.pt`, `last_model.pt`, per-epoch diagnostics, and a
+  machine-readable `optimization_config.json`.
 
 ## Preprocessing and augmentation
 
@@ -88,27 +79,13 @@ identical.
 
 ## WER-oriented decoding and selection
 
-`scripts/evaluate_v10_ngram.py` builds a character 5-gram language model from
-training labels only. A fixed seed-42 validation subset tunes the language-model
-weight and word insertion bonus. The selected setting is then evaluated on the
-complete validation split.
+The optimization stage uses deterministic greedy CTC decoding for checkpoint
+selection. Any future decoder experiment must remain validation-only and
+label-independent.
 
-Candidate selection covers:
-
-- the historical or updated best-CER checkpoint;
-- the best-WER continuation checkpoint;
-- the best-validation-loss continuation checkpoint;
-- the average of the three lowest-WER continuation checkpoints.
-
-All candidates receive full-validation greedy screening. The two candidates
-with the lowest greedy WER receive language-model tuning. Joint target status is
-checked before WER, CER, and exact accuracy are used as deterministic
-tie-breakers.
-
-The final model file and decoder configuration are copied to
-`final_frozen_model.pt` and `final_frozen_selection.json`. Their SHA-256 values,
-along with the training-label CSV hash, are checked before the one permitted
-held-out test evaluation.
+Checkpoint selection is lexicographic: lowest validation CER, then grapheme
+CER, WER, exact accuracy, and validation loss. No validation ground truth is
+used to alter predictions after decoding.
 
 ## Colab workflow
 
@@ -122,52 +99,44 @@ these checkpoint locations:
 ```
 
 The selected directory must contain both `last_model.pt` and `best_model.pt`.
-The notebook creates `phase2_20epoch_plan.json`, whose start epoch, target
-epoch, and split hashes make the continuation repeatable and safe after a
-Colab disconnect.
+The notebook creates a separate `V10_final_optimization_seed42` directory and
+stores split hashes plus `optimization_config.json` for reproducibility.
 
 Run the notebook from top to bottom. The training cell streams subprocess
-output. The trainer reports metrics after each completed epoch. After epoch 62,
-the notebook averages checkpoints, screens candidates, tunes the train-only
-language model, freezes the selected configuration, enforces the validation
-gate, and then performs the held-out test if the gate passed.
+output. The trainer reports metrics, S/D/I percentages, ratios, blank rate,
+confusions, and every parameter-group LR after each epoch. The held-out test is
+not evaluated.
 
 ## Main implementation files
 
-- `scripts/prepare_v10_phase2.py`: immutable 20-epoch continuation plan and
-  checkpoint compatibility checks.
+- `configs/v10_final_optimization.yaml`: recovery LRs, floors, stages, and
+  validation-CER early stopping.
 - `scripts/train_v10.py` and `scripts/train_v9.py`: V10 entry point and shared
   continuation trainer.
 - `src/v9/loss.py`: target-length-normalized character and grapheme CTC loss.
 - `src/data/transforms.py`: deterministic preprocessing and training-only
   augmentation.
-- `src/training/scheduler.py`: validation-loss plateau scheduling with a real
-  minimum learning rate.
+- `src/training/scheduler.py`: warmup-cosine scheduling with per-group floors.
 - `src/training/checkpoint.py`: safe checkpoint averaging, including
   non-floating BatchNorm buffers.
 - `src/decoding/ngram_lm.py`: serializable add-k character n-gram model.
 - `src/decoding/beam_decoder.py`: optional shallow-fusion prefix-beam search.
-- `scripts/evaluate_v10_ngram.py`: validation-only decoder tuning and frozen
-  held-out test evaluation.
+- `scripts/evaluate_v10_excellent.py`: validation-only baseline reporting.
 - `scripts/validate_v10_pipeline.py`: executable preprocessing, augmentation,
   Transformer encoder, and decoder validation.
 - `notebooks/V10_high_accuracy_seed42_FINAL.ipynb`: end-to-end Google Colab workflow.
 
 ## Validation performed before publication
 
-The complete local test suite passed with 120 tests passing and two tests
-skipped because the optional real vocabulary metadata was not included in the
-portable code package. All Python modules compiled. The final notebook parsed
-as valid JSON, every code cell compiled, both notebook copies were byte-identical,
-and all saved outputs were clear. The generated ZIP passed its archive integrity
-test and excluded cache files.
+The local regression suite and notebook syntax checks should be run before the
+GPU stage. This document intentionally reports no unexecuted training result.
 
 ## Research basis
 
 - PyTorch CTC loss reduction behavior:
   <https://docs.pytorch.org/docs/stable/generated/torch.nn.modules.loss.CTCLoss.html>
-- PyTorch plateau scheduler:
-  <https://docs.pytorch.org/docs/stable/generated/torch.optim.lr_scheduler.ReduceLROnPlateau.html>
+- PyTorch warmup/cosine scheduling primitives:
+  <https://pytorch.org/docs/stable/generated/torch.optim.lr_scheduler.LambdaLR.html>
 - SpecAugment time masking:
   <https://arxiv.org/abs/1904.08779>
 - Stochastic weight averaging:

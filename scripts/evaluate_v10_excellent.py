@@ -56,8 +56,10 @@ def main():
         predictions.to_csv(args.output.with_name(args.output.stem + f"_{decoder}_{width}_predictions.csv"), index=False)
     selected = min(results, key=lambda r: (not r["excellent_target_met"], r["cer"], r["wer"], -r["exact_accuracy"]))
     payload = {"split": split, "checkpoint": str(args.checkpoint), "checkpoint_sha256": fingerprint,
-               "test_csv_sha256": file_hash(config["data"]["test_csv"]),
-               "samples_excluded": 0, "results": results, "selected": selected}
+               "samples_excluded": 0, "results": results, "selected": selected,
+               "test_evaluated": bool(args.frozen_selection)}
+    if args.frozen_selection:
+        payload["test_csv_sha256"] = file_hash(config["data"]["test_csv"])
     args.output.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
     print(json.dumps(payload, indent=2, ensure_ascii=False))
 

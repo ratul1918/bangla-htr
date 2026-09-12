@@ -39,9 +39,77 @@ class ImageTransformConfig:
     width_mask_probability: float = 0.0
     width_mask_max_fraction: float = 0.0
 
+    # These presets only affect training-time perturbations. Validation and
+    # test transforms always pass ``training=False`` and therefore never use
+    # stochastic augmentation, regardless of the selected strength.
+    AUGMENTATION_PRESETS = {
+        "light": {
+            "probability": 0.35,
+            "rotation_degrees": 1.5,
+            "shear_degrees": 1.0,
+            "translate_fraction": 0.015,
+            "scale_min": 0.98,
+            "scale_max": 1.02,
+            "perspective_probability": 0.02,
+            "perspective_magnitude": 0.005,
+            "brightness_contrast_probability": 0.30,
+            "brightness": 0.04,
+            "contrast": 0.08,
+            "blur_probability": 0.03,
+            "noise_probability": 0.05,
+            "noise_std": 0.006,
+            "stroke_variation_probability": 0.02,
+        },
+        "normal": {
+            "probability": 0.50,
+            "rotation_degrees": 2.5,
+            "shear_degrees": 3.0,
+            "translate_fraction": 0.02,
+            "scale_min": 0.95,
+            "scale_max": 1.05,
+            "perspective_probability": 0.08,
+            "perspective_magnitude": 0.015,
+            "brightness_contrast_probability": 0.50,
+            "brightness": 0.08,
+            "contrast": 0.12,
+            "blur_probability": 0.12,
+            "noise_probability": 0.12,
+            "noise_std": 0.015,
+            "stroke_variation_probability": 0.08,
+        },
+        "strong": {
+            "probability": 0.65,
+            "rotation_degrees": 3.5,
+            "shear_degrees": 4.0,
+            "translate_fraction": 0.03,
+            "scale_min": 0.93,
+            "scale_max": 1.07,
+            "perspective_probability": 0.12,
+            "perspective_magnitude": 0.025,
+            "brightness_contrast_probability": 0.65,
+            "brightness": 0.12,
+            "contrast": 0.18,
+            "blur_probability": 0.16,
+            "noise_probability": 0.18,
+            "noise_std": 0.020,
+            "stroke_variation_probability": 0.12,
+        },
+    }
+
     @classmethod
     def from_dict(cls, image: dict[str, Any], augmentation: dict[str, Any] | None = None):
-        augmentation = augmentation or {}
+        augmentation = dict(augmentation or {})
+        strength = augmentation.get("strength")
+        if strength is not None:
+            strength = str(strength).lower()
+            if strength not in cls.AUGMENTATION_PRESETS:
+                raise ValueError(
+                    "augmentation.strength must be one of light, normal, or strong"
+                )
+            preset = dict(cls.AUGMENTATION_PRESETS[strength])
+            # Explicit values remain authoritative over a named preset.
+            preset.update(augmentation)
+            augmentation = preset
         values = {
             "height": image.get("height", 64),
             "max_width": image.get("max_width", 2048),

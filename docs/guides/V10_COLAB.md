@@ -1,53 +1,67 @@
-# V10 high-accuracy experiment
+# V10 final optimization experiment
 
-V10 retains the proposed `ResNet/CNN -> visual sequence -> Transformer -> prediction
-head -> CTC` architecture. It adds a residual temporal refiner before the Transformer,
-stronger train-only writer augmentation, more regularization, exact V9 warm-starting,
-100 maximum epochs with patience-based stopping, and per-epoch checkpoints.
+V10 retains the existing `ResNet -> temporal refiner -> Transformer -> character /
+grapheme CTC` architecture. The final stage starts from the completed epoch-80
+best weights, resets only optimizer/scheduler/scaler state, and uses a
+discriminative warmup-cosine recovery schedule with validation-CER early stopping.
 
 The requested `CER < 0.05` and `WER < 0.20` values are research targets, not hard-coded
-claims. Model selection uses validation CER only. The held-out test must remain sealed
-until the configuration, checkpoint, and decoder are frozen.
+claims. Model selection uses validation CER first, then grapheme CER, WER, exact
+accuracy (higher is better), and validation loss as deterministic tie-breakers. The
+held-out test must remain sealed until the configuration, checkpoint, and decoder are
+frozen.
 
 ## Colab training
 
-From the project root, first run a smoke test:
+Open `notebooks/V10_high_accuracy_seed42_FINAL.ipynb` after uploading
+`V10_high_accuracy_seed42_FINAL.zip` to Drive. The notebook performs Drive mount,
+dataset discovery, writer-overlap preflight, validation-only baseline checking,
+and live unbuffered training. It normally writes the final run to:
+
+`/content/drive/MyDrive/bangla-htr/experiments/V10_final_optimization_seed42`
+
+For a local smoke test, use:
 
 ```bash
 python scripts/train_v10.py \
-  --config configs/v10_high_accuracy.yaml \
-  --init-checkpoint /content/drive/MyDrive/bangla-htr/experiments/V9_grapheme_error_aware_seed42/best_model.pt \
-  --run-dir /content/drive/MyDrive/bangla-htr/experiments/V10_smoke_seed42 \
+  --config configs/v10_final_optimization.yaml \
+  --init-checkpoint /content/drive/MyDrive/V10_high_accuracy_seed42/best_model.pt \
+  --restart-optimization \
+  --run-dir /content/drive/MyDrive/bangla-htr/experiments/V10_final_smoke_seed42 \
   --smoke-test
 ```
 
-Then run the full seed-42 experiment in a new directory:
+The full command used by the notebook is:
 
 ```bash
-python scripts/train_v10.py \
-  --config configs/v10_high_accuracy.yaml \
-  --init-checkpoint /content/drive/MyDrive/bangla-htr/experiments/V9_grapheme_error_aware_seed42/best_model.pt \
-  --run-dir /content/drive/MyDrive/bangla-htr/experiments/V10_high_accuracy_seed42
+python -u scripts/train_v10.py \
+  --config /content/v10_final_optimization_runtime.yaml \
+  --init-checkpoint /content/drive/MyDrive/V10_high_accuracy_seed42/best_model.pt \
+  --restart-optimization \
+  --run-dir /content/drive/MyDrive/bangla-htr/experiments/V10_final_optimization_seed42
 ```
 
 Resume only from V10's `last_model.pt`:
 
 ```bash
-python scripts/train_v10.py \
-  --config configs/v10_high_accuracy.yaml \
-  --resume /content/drive/MyDrive/bangla-htr/experiments/V10_high_accuracy_seed42/last_model.pt \
-  --run-dir /content/drive/MyDrive/bangla-htr/experiments/V10_high_accuracy_seed42
+python -u scripts/train_v10.py \
+  --config /content/v10_final_optimization_runtime.yaml \
+  --resume /content/drive/MyDrive/bangla-htr/experiments/V10_final_optimization_seed42/last_model.pt \
+  --run-dir /content/drive/MyDrive/bangla-htr/experiments/V10_final_optimization_seed42
 ```
 
-## Validation-only decoder selection
+## Validation-only reporting
 
-After training, compare greedy and beam widths without opening the test set:
+After training, inspect `best_metrics.json`, `training_history.json`,
+`character_confusions.json`, `grapheme_confusions.json`, and
+`optimization_config.json`. The notebook renders the validation plots and top
+confusions and exports a validation-artifact ZIP. It never opens the test split.
 
 ```bash
 python scripts/compare_decoders.py \
-  --checkpoint /content/drive/MyDrive/bangla-htr/experiments/V10_high_accuracy_seed42/best_model.pt \
+  --checkpoint /content/drive/MyDrive/bangla-htr/experiments/V10_final_optimization_seed42/best_model.pt \
   --beam-widths 5 10 20 30 \
-  --output /content/drive/MyDrive/bangla-htr/experiments/V10_high_accuracy_seed42/decoder_validation.json
+  --output /content/drive/MyDrive/bangla-htr/experiments/V10_final_optimization_seed42/decoder_validation.json
 ```
 
 Repeat full training with seeds 123 and 2026 by overriding `experiment.seed` and using

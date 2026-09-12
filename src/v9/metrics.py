@@ -72,6 +72,12 @@ def validation_report(records):
         "word_prediction_reference_ratio": word["prediction_reference_ratio"],
         **{f"character_{k}": char[k] for k in ("substitutions", "deletions", "insertions")},
         **{f"grapheme_{k}": graph[k] for k in ("substitutions", "deletions", "insertions")},
+        **{f"character_{k}_percentage": char[f"{k}_percentage"] for k in ("substitutions", "deletions", "insertions")},
+        **{f"grapheme_{k}_percentage": graph[f"{k}_percentage"] for k in ("substitutions", "deletions", "insertions")},
+        "character_reference_units": char["reference_units"],
+        "character_predicted_units": char["predicted_units"],
+        "grapheme_reference_units": graph["reference_units"],
+        "grapheme_predicted_units": graph["predicted_units"],
     }
     return metrics, char_conf, graph_conf
 

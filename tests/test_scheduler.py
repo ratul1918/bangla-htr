@@ -86,3 +86,26 @@ def test_plateau_honors_nonzero_learning_rate_floor():
     for _ in range(5):
         scheduler.step(2.0)
     assert optimizer.param_groups[0]["lr"] == pytest.approx(1e-5)
+
+
+def test_warmup_cosine_supports_group_specific_floors():
+    first = torch.nn.Parameter(torch.tensor(1.0))
+    second = torch.nn.Parameter(torch.tensor(1.0))
+    optimizer = torch.optim.AdamW([
+        {"params": [first], "lr": 1e-4, "group_name": "encoder"},
+        {"params": [second], "lr": 1e-3, "group_name": "head"},
+    ])
+    scheduler, interval = build_scheduler(
+        optimizer,
+        {
+            "scheduler": "warmup_cosine",
+            "scheduler_epochs": 2,
+            "warmup_steps": 1,
+            "min_lrs": {"encoder": 1e-6, "head": 1e-5},
+            "gradient_accumulation_steps": 1,
+        },
+        batches_per_epoch=1,
+    )
+    assert interval == "batch"
+    assert scheduler.lr_lambdas[0](2) * 1e-4 == pytest.approx(1e-6)
+    assert scheduler.lr_lambdas[1](2) * 1e-3 == pytest.approx(1e-5)
