@@ -19,28 +19,63 @@ stored in Git.
 
 ```mermaid
 flowchart LR
-    A[Variable-width Bangla line image] --> B[Grayscale, aspect-ratio resize,<br/>right padding, normalization]
-    B --> C[Modified ResNet-18 visual encoder<br/>horizontal stride 8]
-    C --> D[Mean pool feature-map height<br/>to a temporal sequence]
-    D --> E[Linear projection +<br/>sinusoidal positions]
-    E --> F[Temporal residual refiner<br/>depthwise Conv1D + pointwise Conv1D]
-    F --> G[Transformer encoder<br/>padding-aware self-attention]
-    G --> H[Primary character/codepoint<br/>CTC head]
+    A[Variable-width Bangla line image] --> B[Grayscale + aspect-ratio resize<br/>right padding + normalization]
+
+    B --> C[Modified ResNet-18 visual encoder<br/>horizontal stride = 8]
+
+    C --> D[Mean pool feature-map height<br/>2D features → temporal sequence]
+
+    D --> E[Linear projection<br/>+ sinusoidal positional encoding]
+
+    E --> F[Temporal residual refiner<br/>Depthwise Conv1D + Pointwise Conv1D]
+
+    F --> G[Transformer Encoder<br/>padding-aware self-attention]
+
+    G --> H[Primary character / codepoint<br/>CTC head]
+
     G --> I[Auxiliary grapheme-cluster<br/>CTC head]
-    H --> J[Greedy or CTC prefix-beam<br/>decoding]
-    I --> K[Training-only auxiliary signal]
+
+    H --> J[Frame-level character<br/>CTC logits]
+
+    J --> K[Greedy decoding or<br/>CTC prefix-beam search]
+
+    K --> L[Unicode text reconstruction<br/>+ normalization]
+
+    L --> M[Final recognized<br/>Bangla text output]
+
+    I --> N[Grapheme-cluster<br/>CTC loss]
+
+    N --> O[Training-only auxiliary signal]
+
+    H --> P[Character CTC loss]
+
+    P --> Q[Primary training objective]
+
+    O --> R[Combined training loss]
+    Q --> R
+
+    style M stroke-width:3px
+    style O stroke-dasharray: 5 5
 ```
 
-The model consumes a normalized grayscale line image and emits frame-level CTC
-logits. The ResNet retains horizontal detail by stopping width downsampling
-after layer 2. Image widths are propagated through the encoder and used both by
-CTC and by the Transformer padding mask. The two heads share the complete
-visual/refinement/Transformer representation.
+The model takes a normalized, variable-width grayscale Bangla line image and produces the final recognized Bangla Unicode text.
 
-The V10 continuation does **not** replace the backbone, Transformer, heads,
-hidden dimensions, vocabulary, or input/output semantics. Same-family
-initialization verifies architecture metadata and checkpoint tensor shapes
-before loading weights.
+The modified ResNet-18 acts as the visual encoder. Its horizontal downsampling is limited to an effective stride of **8**, preserving enough temporal resolution for Bangla handwriting recognition. The resulting feature map is mean-pooled along its height to convert the two-dimensional visual representation into a left-to-right temporal sequence.
+
+The temporal features are projected to the model hidden dimension and combined with sinusoidal positional encodings. A residual temporal refinement module using depthwise and pointwise 1D convolutions improves local character-pattern modelling before the sequence enters the Transformer encoder.
+
+The Transformer performs padding-aware self-attention. The original image widths are propagated through the visual encoder so that valid sequence lengths can be calculated accurately. These lengths are used for both the Transformer padding mask and CTC loss computation.
+
+The shared Transformer representation is passed to two CTC heads:
+
+* **Primary character/codepoint CTC head:** predicts Bangla Unicode character/codepoint sequences and provides the main recognition objective.
+* **Auxiliary grapheme-cluster CTC head:** provides an additional grapheme-aware learning signal during training to improve representation quality.
+
+During inference, only the **primary character/codepoint branch** is required. Its frame-level CTC logits are converted into a sequence using either greedy decoding or CTC prefix-beam search. The decoded sequence is reconstructed and Unicode-normalized to produce the **final recognized Bangla text output**.
+
+During training, the character CTC loss and auxiliary grapheme-cluster CTC loss are combined according to the configured loss weighting. The grapheme branch is therefore a **training-only auxiliary component** and does not replace the primary output representation.
+
+The V10 continuation does **not** replace the ResNet backbone, Transformer encoder, CTC heads, hidden dimensions, vocabulary, or input/output semantics. Same-family initialization verifies architecture metadata and checkpoint tensor shapes before loading weights.
 
 ## Measured validation baseline
 
