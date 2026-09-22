@@ -365,3 +365,4 @@ If this repository is used in a paper, report the exact configuration,
 checkpoint provenance, train/validation manifest hashes, seed, dependency
 versions, decoder settings, and whether the held-out test was accessed.
 
+The source code is released under the [MIT License](LICENSE).
